@@ -5,13 +5,21 @@
 
      ROUTES     内存里的「当前可用路线」，渲染都用它
                 启动时 = data.js 的内置种子
-                之后 = 云端 routes 表（含用户自建的）覆盖上去
+                之后 = 云端 routes 表里的【内置路线 + 自己的路线】覆盖上去
 
    读失败（离线 / 表还没建）就继续用内置种子，不让首页空掉。
 
    自建路线来源：走完一条 GPS 轨迹，在回顾页点「存成路线」。
    存到 routes 表（source='track'），本机也存一份，
    这样没登录的人走完也能有自己的路线。
+
+   隐私（第二轮评审 #9）：
+     · 自建路线一律 shared = false，只有本人看得到（RLS: routes read own）
+     · 未登录只能读到 source = 'seed' 的内置路线（RLS: routes read seed）
+     · 客户端再兜一层：refresh() 只认 seed 和自己 user_id 的行，
+       就算哪天 RLS 配错了，别人的路线也不会混进推荐里
+     · 以后做公开分享，必须用户主动打开；写 shared = true 之前
+       先 trimPathEnds(path, 200) 把首尾各裁掉 200m，不暴露家门口
    ========================================================= */
 
 const Routes = (() => {
@@ -42,8 +50,14 @@ const Routes = (() => {
       userId: row.user_id || null,
       trackId: row.track_id || null,
       path: row.path || null,
+      shared: row.shared === true,
       mine: row.source === 'track' || row.source === 'manual'
     };
+  }
+
+  /* 当前登录用户 id（未登录 = null） */
+  function currentUserId() {
+    return (typeof account !== 'undefined' && account.user) ? account.user.id : null;
   }
 
   /* ---------------- 本机自建路线（没登录也能用） ---------------- */
@@ -81,18 +95,25 @@ const Routes = (() => {
   }
 
   /* ---------------- 合并并写回 ROUTES ---------------- */
-  // 规则：云端有的（内置 + 别人公开的）用云端版本；
-  //       本机自建的并进来；内置种子万一云端没有，保留种子兜底。
+  // 规则：云端的内置路线（source = 'seed'）用云端版本；
+  //       云端里「自己」建的路线（user_id = 当前用户）也并进来；
+  //       别人的路线一律不进推荐（不管 shared 是什么）；
+  //       内置种子万一云端没有，保留种子兜底。
   async function refresh() {
     const seed = (typeof ROUTES_SEED !== 'undefined') ? ROUTES_SEED : (typeof ROUTES !== 'undefined' ? ROUTES : []);
     const cloud = await loadFromCloud();
     const mineLocal = localMine();
+    const me = currentUserId();
+    const mineCloud = (cloud || []).filter(r => r.mine && me && r.userId === me);
+    const seedsCloud = (cloud || []).filter(r => r.source === 'seed');
 
     let merged;
     if (cloud && cloud.length) {
-      const byId = new Map(cloud.map(r => [r.id, r]));
+      const byId = new Map(seedsCloud.map(r => [r.id, r]));
       // 种子兜底：云端没给的 id 用本地种子
       seed.forEach(r => { if (!byId.has(r.id)) byId.set(r.id, r); });
+      // 自己建的路线
+      mineCloud.forEach(r => { if (!byId.has(r.id)) byId.set(r.id, r); });
       merged = [...byId.values()];
     } else {
       merged = [...seed];
@@ -139,9 +160,35 @@ const Routes = (() => {
       caution: null,
       trackId: rec.id || null,
       path: pts,
-      shared: true,
+      shared: false,
       mine: true
     };
+  }
+
+  /* ---------------- 公开分享前裁掉开头和结尾 ---------------- */
+  // 一条轨迹的起点/终点通常就是家门口。以后要做公开分享时，
+  // 存 shared = true 之前必须先用这个函数把 path 首尾各裁掉 trimM 米（默认 200m）。
+  // 做法：沿折线累计距离，丢掉累计距离 < trimM 的点，以及离终点 < trimM 的点。
+  function trimPathEnds(path, trimM = 200) {
+    const pts = (path || []).filter(p => p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
+    if (pts.length < 2) return pts;
+    const R = 6371000;
+    const rad = d => d * Math.PI / 180;
+    const segM = (a, b) => {
+      const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.asin(Math.sqrt(h));
+    };
+    // 累计距离
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + segM(pts[i - 1], pts[i]));
+    const total = cum[cum.length - 1];
+    if (total <= trimM * 2 + 1) return [];           // 整条都在 200m 内，没东西可公开
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      if (cum[i] >= trimM && (total - cum[i]) >= trimM) out.push({ lat: Number(pts[i].lat), lng: Number(pts[i].lng) });
+    }
+    return out;
   }
 
   /* 存成路线：云端（登录时）+ 本机（永远） */
@@ -157,7 +204,7 @@ const Routes = (() => {
       verified: true, verified_at: r.verifiedAt, transit: r.transit,
       loop: true, dogs_allowed: 'full', waypoints: [], water: [],
       highlight: null, caution: null, track_id: r.trackId,
-      path: r.path, shared: true, created_at: new Date().toISOString()
+      path: r.path, shared: false, created_at: new Date().toISOString()
     });
     writeLocal(local);
 
@@ -188,7 +235,7 @@ const Routes = (() => {
           caution: null,
           track_id: r.trackId,
           path: r.path,
-          shared: true
+          shared: false
         }, { onConflict: 'id' });
         if (!error) cloudOk = true;
         else console.warn('save route', error.message);
@@ -212,7 +259,7 @@ const Routes = (() => {
     await refresh();
   }
 
-  return { refresh, saveFromTrack, removeRoute, fromRow, localMine };
+  return { refresh, saveFromTrack, removeRoute, fromRow, localMine, trimPathEnds };
 })();
 
 /* ---------------- 离家距离 ---------------- */

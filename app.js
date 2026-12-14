@@ -200,6 +200,9 @@ function scoreRoute(r) {
   // 没实地确认过的路线不能当第一推荐，但保留在折叠列表里让用户知道它的存在
   if (r.verified === false) s -= 28;
 
+  // 「让它跑」= 要真的能放绳。不能放绳的路线和这个心情根本不搭，重罚不让它进大卡。
+  if (state.mood === 'run' && !r.offleash) s -= 40;
+
   // 离家距离：太远的降权。不是硬过滤——用户可能就是想跑远一点。
   // 家门口/1km 内不降，3km 以上明显降，5km 以上基本排到后面。
   const _km = (typeof routeHomeKm === 'function') ? routeHomeKm(r) : null;
@@ -396,10 +399,35 @@ function renderToday() {
     ? [...list.filter(r => !state.visited.has(r.id)), ...list.filter(r => state.visited.has(r.id))]
     : list;
 
+  // 下雨心情 + 没有一条「已确认」的有盖路线（verified 且 covered）：
+  // 大卡不推荐任何路线，改成一句话；下面的备选只放树荫最厚的几条；
+  // 没确认的有盖路线（r11 这种）不占大卡也不当备选，只在「看全部」里。
+  const rainNoCover = state.mood === 'rain' && !ROUTES.some(r => r.covered && r.verified !== false);
+  const rainHero = rainNoCover
+    ? `<article class="hero-card hero-empty">
+        <div class="hero-card-top">
+          <span class="hero-eyebrow">${icon('rain')}要下雨了</span>
+        </div>
+        <p class="hero-empty-msg">附近还没有确认过的有盖路线，建议等雨停，或走 Chatsworth 环线的树荫段。</p>
+      </article>`
+    : '';
+
   const top = pool[0] || null;
   const rest = pool.slice(1);
-  const alts = rest.slice(0, 2);
-  const more = rest.slice(2);
+  let alts = rest.slice(0, 2);
+  let more = rest.slice(2);
+  let totalShown = list.length;
+  let emptyMsg = list.length ? '' : `<div class="empty">这个组合下没有路线。<br>去掉一两个条件试试。</div>`;
+  if (rainNoCover) {
+    // 雨天备选：阴凉 ≥ 75% 的（按评分），不把没确认的有盖路线排进来
+    const shaded = [...ROUTES]
+      .filter(r => r.shadePct >= 75 && !(r.covered && r.verified === false))
+      .sort((a, b) => scoreRoute(b) - scoreRoute(a));
+    alts = shaded.slice(0, 2);
+    more = [...ROUTES].filter(r => !alts.includes(r)).sort((a, b) => scoreRoute(b) - scoreRoute(a));
+    totalShown = alts.length + more.length;
+    emptyMsg = '';
+  }
 
   const filterDefs = [
     ['shade', '阴凉 > 70%'],
@@ -412,11 +440,14 @@ function renderToday() {
   const activeFilters = state.filters.size;
 
   // 推荐区的标题：选了心情说心情，没选就说天气
-  const recHead = state.mood
-    ? `<h3>今天想：${moodName}</h3><em>${list.length} 条</em>`
-    : (state.weather
-        ? `<h3>不想选？按今天天气排的</h3><em>${list.length} 条</em>`
-        : `<h3>先看看这几条</h3><em>${list.length} 条</em>`);
+  // 下雨且没有确认有盖路线时，提示卡本身是结论，不再用「N 条」强调。
+  const recHead = rainNoCover
+    ? `<h3>今天想：${moodName}</h3>`
+    : (state.mood
+        ? `<h3>今天想：${moodName}</h3><em>${list.length} 条</em>`
+        : (state.weather
+            ? `<h3>不想选？按今天天气排的</h3><em>${list.length} 条</em>`
+            : `<h3>先看看这几条</h3><em>${list.length} 条</em>`));
 
   return `
   <div class="moods">
@@ -433,7 +464,7 @@ function renderToday() {
   <div class="routes">
     <div class="routes-head">${recHead}</div>
 
-    ${top ? heroRouteCard(top) : ''}
+    ${rainHero || (top ? heroRouteCard(top) : '')}
 
     ${alts.length ? `
       <div class="alt-head">备选</div>
@@ -441,11 +472,11 @@ function renderToday() {
 
     ${more.length ? `
       <details class="more-wrap">
-        <summary class="more-toggle">看全部 ${list.length} 条</summary>
+        <summary class="more-toggle">看全部 ${totalShown} 条</summary>
         <div class="more-list">${more.map(routeCard).join('')}</div>
       </details>` : ''}
 
-    ${list.length ? '' : `<div class="empty">这个组合下没有路线。<br>去掉一两个条件试试。</div>`}
+    ${emptyMsg}
   </div>
 
   <div class="start-walk-wrap">

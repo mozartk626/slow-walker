@@ -129,7 +129,6 @@
           </div>
 
           <button class="ob-cta" data-ob-next>就用这里，继续</button>
-          <button class="ob-skip" data-ob-skip>先跳过，用默认位置</button>
         </div>
       </div>`;
 
@@ -264,10 +263,6 @@
     nextBtn.onclick = () => {
       if (!home) return;
       saveLocal({ home_label: home.label, home_lat: home.lat, home_lng: home.lng });
-      renderName();
-    };
-    $('[data-ob-skip]', obRoot()).onclick = () => {
-      saveLocal({ home_label: DEFAULT_HOME.label, home_lat: DEFAULT_HOME.lat, home_lng: DEFAULT_HOME.lng });
       renderName();
     };
 
