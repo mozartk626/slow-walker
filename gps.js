@@ -251,8 +251,32 @@ async function gpsStop() {
     }
   }
 
+  // 无论有没有登录，都先在本机留一份完整轨迹 —— 关掉页面也不会丢
+  let localRec = null;
+  if (GPS.points.length && typeof TrackStore !== 'undefined') {
+    try {
+      localRec = await TrackStore.saveLocal({
+        route_id: GPS.routeId,
+        started_at: new Date(GPS.startedAt).toISOString(),
+        ended_at: new Date(endedAt).toISOString(),
+        minutes,
+        distance_m: Math.round(GPS.distanceM),
+        point_count: GPS.points.length,
+        mood: typeof state !== 'undefined' ? state.mood : null,
+        weather: (typeof state !== 'undefined' && state.weather)
+          ? `${state.weather.forecast} · ${Math.round(state.weather.tempC)}°C`
+          : null,
+        points: GPS.points,
+        syncedTrackId: GPS.trackId || null
+      });
+    } catch (e) {
+      console.warn('saveLocal', e && e.message);
+    }
+  }
+
   return {
     id: GPS.trackId,
+    localId: localRec ? localRec.id : null,
     startedAt: new Date(GPS.startedAt).toISOString(),
     endedAt: new Date(endedAt).toISOString(),
     minutes,

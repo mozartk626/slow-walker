@@ -380,23 +380,26 @@ function gpsConfirmStop() {
       gpsStopTimer();
 
       // 同时写一条 walks 记录，让「出门记录」流水里也能看到
-      if (res && res.minutes >= 1) {
+      if (res && res.minutes >= 1 && account.user) {
         try {
           await addWalk({
             routeId: res.routeId || 'gps',
             minutes: res.minutes,
             mood: state.mood || null,
             note: title || null,
-            weather: state.weather ? `${state.weather.forecast} · ${Math.round(state.weather.tempC)}°C` : null
+            weather: state.weather ? `${state.weather.forecast} · ${Math.round(state.weather.tempC)}°C` : null,
+            trackId: res.id || null,
+            distanceM: res.distanceM || 0
           });
         } catch (e) { console.warn('addWalk after gps', e && e.message); }
       }
 
       gmap = null; gmapPath = null; gmapDot = null; gmapMarks = [];
       closeSheet();
+      await loadTrackList().catch(() => {});
       render();
 
-      if (res && res.track) openTrackSummary(res);
+      if (res) openTrackSummary(res);
     } catch (e) {
       btn.disabled = false;
       btn.textContent = '结束并保存';
@@ -406,37 +409,63 @@ function gpsConfirmStop() {
 }
 
 /* ---------------- 结束后的回顾 ---------------- */
+/* res 可以是 gpsStop() 的返回值，也可以是轨迹列表里的一条记录 */
 async function openTrackSummary(res) {
   const sheet = $('#sheet');
-  const pts = await loadTrackPoints(res.id).catch(() => res.points);
-  const d = res.distanceM < 1000
-    ? { v: res.distanceM, unit: '米' }
-    : { v: (res.distanceM / 1000).toFixed(2), unit: '公里' };
+  if (!sheet) return;
+
+  const rec = res || {};
+  const isFresh = !!rec.localId && !rec.uid;     // 刚走完，还没进列表
+  const pts = await (typeof TrackStore !== 'undefined'
+    ? TrackStore.pointsOf({ ...rec, source: rec.source || (rec.id ? 'cloud' : 'local'), id: rec.id })
+    : Promise.resolve(rec.points || [])
+  ).catch(() => rec.points || []);
+
+  const distanceM = rec.distance_m != null ? rec.distance_m : (rec.distanceM || 0);
+  const minutes = rec.minutes || 0;
+  const startedAt = rec.started_at || rec.startedAt;
+
+  const d = distanceM < 1000
+    ? { v: Math.round(distanceM), unit: '米' }
+    : { v: (distanceM / 1000).toFixed(2), unit: '公里' };
   const pace = (() => {
-    const km = res.distanceM / 1000;
-    const min = res.minutes;
-    if (km < 0.05 || min < 0.2) return '—';
-    const p = min / km;
+    const km = distanceM / 1000;
+    if (km < 0.05 || minutes < 0.2) return '—';
+    const p = minutes / km;
     return `${Math.floor(p)}'${String(Math.round((p - Math.floor(p)) * 60)).padStart(2, '0')}"/km`;
   })();
+
+  const dateLabel = (() => {
+    if (!startedAt) return '';
+    const dt = new Date(startedAt);
+    const hh = String(dt.getHours()).padStart(2, '0');
+    const mm = String(dt.getMinutes()).padStart(2, '0');
+    const mo = dt.getMonth() + 1;
+    const day = dt.getDate();
+    return `${mo} 月 ${day} 日 · ${hh}:${mm}`;
+  })();
+
+  const unsyncedNote = (rec.source === 'local' && !rec.synced && !isFresh)
+    ? `<div class="note-box info" style="margin-top:12px">${icon('info')}<span>这条还在本机，登录之后可以同步到云端。</span></div>`
+    : '';
 
   sheet.innerHTML = `
   <div class="sheet-inner">
     <div class="sheet-head">
       <button class="back" data-close aria-label="关闭">${icon('back')}</button>
-      <p class="sheet-title">这一趟</p>
+      <p class="sheet-title">${isFresh ? '这一趟' : '回顾'}</p>
       <span style="width:34px"></span>
     </div>
 
     <div class="detail-hero" style="padding-bottom:4px">
-      <h2>走完了</h2>
-      <p>${pts.length} 个轨迹点已经存好。</p>
+      <h2>${isFresh ? '走完了' : (rec.note ? escapeHTML(rec.note) : '这一趟')}</h2>
+      <p>${dateLabel ? dateLabel + ' · ' : ''}${pts.length} 个轨迹点。</p>
     </div>
 
     <div class="section">
       <div class="stats-grid" style="padding:0">
         <div class="stat"><p class="k">距离</p><p class="v">${d.v}<small>${d.unit}</small></p></div>
-        <div class="stat"><p class="k">时长</p><p class="v">${res.minutes}<small>分钟</small></p></div>
+        <div class="stat"><p class="k">时长</p><p class="v">${minutes}<small>分钟</small></p></div>
         <div class="stat"><p class="k">配速</p><p class="v" style="font-size:17px">${pace}</p></div>
         <div class="stat"><p class="k">轨迹点</p><p class="v">${pts.length}<small>个</small></p></div>
       </div>
@@ -446,17 +475,47 @@ async function openTrackSummary(res) {
       <div class="track-map" id="track-map"></div>
     </div>
 
+    ${unsyncedNote}
+
     <div class="section">
       <button class="btn ghost full" data-close>好</button>
+      ${!isFresh ? `<button class="btn ghost full" data-del-track style="margin-top:10px;color:var(--danger)">删掉这一条</button>` : ''}
     </div>
   </div>`;
 
   sheet.classList.add('open');
   $$('[data-close]', sheet).forEach(b => b.onclick = closeSheet);
 
+  const delBtn = $('[data-del-track]', sheet);
+  if (delBtn) {
+    delBtn.onclick = async () => {
+      if (!confirm('删掉这条轨迹？照片和记录不会恢复。')) return;
+      delBtn.disabled = true;
+      delBtn.textContent = '删除中…';
+      try {
+        await deleteTrack({
+          id: rec.id,
+          localId: rec.localId,
+          source: rec.source || (rec.id ? 'cloud' : 'local'),
+          uid: rec.uid
+        });
+        closeSheet();
+        render();
+      } catch (e) {
+        delBtn.disabled = false;
+        delBtn.textContent = '删掉这一条';
+        alert(String((e && e.message) || e));
+      }
+    };
+  }
+
   // 画回顾地图
   const box = $('#track-map', sheet);
   if (!box) return;
+  if (!pts.length) {
+    box.innerHTML = `<div class="photo-empty">${icon('map')}<span>这条没有轨迹点</span></div>`;
+    return;
+  }
   try {
     await loadGoogleMaps();
     const path = pts.map(p => ({ lat: Number(p.lat), lng: Number(p.lng) }));

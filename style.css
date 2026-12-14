@@ -1009,6 +1009,53 @@ html, body {
 }
 
 /* =========================================================
+   轨迹列表
+   ========================================================= */
+.track-list {
+  padding: 0 20px;
+  display: flex; flex-direction: column; gap: 9px;
+}
+.track-card {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: border-color .15s, transform .1s;
+}
+.track-card:active { transform: scale(.99); }
+.track-card:hover, .track-card:focus-visible { border-color: var(--brick); }
+.track-thumb {
+  width: 38px; height: 38px; flex: none;
+  display: grid; place-items: center;
+  border-radius: 11px;
+  background: var(--warn-soft);
+  color: var(--brick);
+}
+.track-thumb svg { width: 19px; height: 19px; }
+.track-meta { flex: 1; min-width: 0; }
+.track-date {
+  margin: 0; font-size: 13.5px; font-weight: 700; color: var(--ink);
+}
+.track-date span { font-weight: 500; color: var(--ink-3); margin-left: 4px; }
+.track-stats {
+  margin: 3px 0 0; font-size: 12.5px; color: var(--ink-2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.track-badge {
+  flex: none; font-size: 10.5px; font-weight: 700;
+  color: var(--brick); background: var(--warn-soft);
+  padding: 3px 7px; border-radius: 999px;
+}
+.link-btn {
+  appearance: none; border: 0; background: transparent;
+  color: var(--brick); font: inherit; font-weight: 700;
+  padding: 0 2px; cursor: pointer; text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* =========================================================
    Onboarding
    ========================================================= */
 .onboarding {

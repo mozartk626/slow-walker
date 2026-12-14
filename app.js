@@ -39,6 +39,23 @@ const state = {
   wxState: 'loading'
 };
 
+/* 轨迹列表（云端 + 本机合并），由 loadTrackList() 填充 */
+let trackList = [];
+let localPendingCount = 0;
+
+async function loadTrackList() {
+  if (typeof TrackStore === 'undefined') { trackList = []; return; }
+  try {
+    trackList = await TrackStore.listAll();
+  } catch (e) {
+    console.warn('loadTrackList', e && e.message);
+    trackList = [];
+  }
+  try {
+    localPendingCount = await TrackStore.pendingCount();
+  } catch { localPendingCount = 0; }
+}
+
 /* ---------------- weather ---------------- */
 // Pavement temperature is a rough model: asphalt runs far hotter than air.
 function pavementC(airC, uv, rainNow) {
@@ -323,7 +340,53 @@ function renderCollection() {
       </article>`).join('') || `<div class="empty">还没有。去 Today 挑一条走。</div>`}
   </div>
 
+  ${trackListHTML()}
+
   ${walkLogHTML()}`;
+}
+
+/* 轨迹列表：每次 GPS 记录，点进去能再看那张路线图 */
+function trackListHTML() {
+  const list = (typeof trackList !== 'undefined' && trackList) ? trackList : [];
+  const pending = (typeof localPendingCount !== 'undefined') ? localPendingCount : 0;
+
+  const head = `<div class="section">
+    <h3>轨迹 <span class="h-count">${list.length}</span></h3>
+  </div>`;
+
+  if (!list.length) {
+    return `${head}
+    <div class="section" style="padding-top:0">
+      <div class="empty">还没有轨迹。点首页的「开始记录」，边走边记。</div>
+    </div>`;
+  }
+
+  const syncBanner = (pending > 0 && account.user)
+    ? `<div class="section" style="padding-top:0">
+        <div class="note-box info">${icon('info')}<span>有 ${pending} 条还在本机。${''}
+        <button class="link-btn" data-sync-tracks>同步到云端</button></span></div>
+      </div>`
+    : '';
+
+  const cards = list.map(t => {
+    const dm = t.distance_m || 0;
+    const dist = dm < 1000 ? `${Math.round(dm)} 米` : `${(dm / 1000).toFixed(2)} 公里`;
+    const dt = new Date(t.started_at);
+    const dateLabel = `${dt.getMonth() + 1} 月 ${dt.getDate()} 日`;
+    const timeLabel = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+    const unsynced = t.source === 'local' && !t.synced;
+    return `
+      <article class="track-card" data-track-uid="${escapeHTML(t.uid)}" tabindex="0" role="button">
+        <div class="track-thumb">${icon('route')}</div>
+        <div class="track-meta">
+          <p class="track-date">${dateLabel} <span>${timeLabel}</span></p>
+          <p class="track-stats">${dist} · ${t.minutes || 0} 分钟${t.note ? ' · ' + escapeHTML(t.note) : ''}</p>
+        </div>
+        ${unsynced ? `<span class="track-badge">本机</span>` : ''}
+      </article>`;
+  }).join('');
+
+  return `${head}${syncBanner}<div class="track-list">${cards}</div>`;
 }
 
 /* 遛狗日志：像 running log 一样的按天流水 */
@@ -657,6 +720,34 @@ function render() {
   $$('[data-account]').forEach(b => b.onclick = openAuth);
   $$('[data-start-gps]').forEach(b => b.onclick = () => openGpsRecord(null));
   if (state.tab === 'profile') bindProfile();
+
+  // 轨迹卡片：点开回顾地图
+  $$('[data-track-uid]').forEach(c => {
+    const open = () => {
+      const rec = trackList.find(t => String(t.uid) === c.dataset.trackUid);
+      if (rec) openTrackSummary(rec);
+    };
+    c.onclick = open;
+    c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+  });
+
+  // 把本机轨迹同步到云端
+  const syncBtn = $('[data-sync-tracks]');
+  if (syncBtn) syncBtn.onclick = async () => {
+    syncBtn.disabled = true;
+    syncBtn.textContent = '同步中…';
+    try {
+      const r = await TrackStore.syncToCloud();
+      await loadTrackList();
+      render();
+      if (r.failed) alert(`${r.done} 条同步好了，${r.failed} 条失败，稍后再试。`);
+    } catch (e) {
+      syncBtn.disabled = false;
+      syncBtn.textContent = '同步到云端';
+      alert(String((e && e.message) || e));
+    }
+  };
+
   bindWalkDeletes();
   renderWeather();
 }
@@ -666,7 +757,15 @@ function clock() {
   $('#clock').textContent = d.toLocaleTimeString('en-SG', { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
-$$('.tab').forEach(t => t.onclick = () => { state.tab = t.dataset.tab; render(); window.scrollTo(0, 0); });
+$$('.tab').forEach(t => t.onclick = () => {
+  state.tab = t.dataset.tab;
+  render();
+  window.scrollTo(0, 0);
+  // 切到足迹页时刷新一次轨迹，把本机新走的也算进来
+  if (state.tab === 'collection') {
+    loadTrackList().then(() => { if (state.tab === 'collection') render(); }).catch(() => {});
+  }
+});
 
 $('#sheet').addEventListener('click', e => {
   if (e.target.id === 'sheet') closeSheet();
@@ -693,12 +792,15 @@ if (typeof initAccount === 'function') {
           loadProfile().catch(() => {})
         ]);
       }
+      await loadTrackList().catch(() => {});
       render();
       // 等第一帧画完再弹出 onboarding，避免白屏
       if (typeof startOnboarding === 'function') setTimeout(startOnboarding, 400);
     })
     .catch(() => {
-      render();
+      loadTrackList().then(render).catch(() => render());
       if (typeof startOnboarding === 'function') setTimeout(startOnboarding, 400);
     });
+} else {
+  loadTrackList().then(render).catch(() => {});
 }

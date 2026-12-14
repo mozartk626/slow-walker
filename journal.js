@@ -139,7 +139,7 @@ async function loadSpots(routeId) {
 }
 
 /* ---------------- 写入：打卡 ---------------- */
-async function addWalk({ routeId, minutes, mood, note, weather }) {
+async function addWalk({ routeId, minutes, mood, note, weather, trackId, distanceM }) {
   if (!account.sb || !account.user) throw new Error('先登录才能记到云端。');
   const row = {
     user_id: account.user.id,
@@ -151,6 +151,10 @@ async function addWalk({ routeId, minutes, mood, note, weather }) {
     weather: weather || null,
     started_at: new Date().toISOString()
   };
+  // 关联轨迹，删除记录时能一起清掉
+  if (trackId != null) row.track_id = trackId;
+  if (distanceM != null) row.distance_m = Math.round(distanceM);
+
   const { data, error } = await account.sb.from('walks').insert(row).select().single();
   if (error) throw error;
   journal.walks.unshift(data);
@@ -159,10 +163,22 @@ async function addWalk({ routeId, minutes, mood, note, weather }) {
 
 async function deleteWalk(id) {
   if (!account.sb || !account.user) throw new Error('未登录。');
+
+  // 先看这条记录有没有关联轨迹，有就一起删干净
+  const w = (journal.walks || []).find(x => x.id === id);
+  const trackId = w && w.track_id;
+
+  if (trackId) {
+    // track_points 由外键 cascade 连带删除
+    const { error: te } = await account.sb.from('tracks').delete()
+      .eq('id', trackId).eq('user_id', account.user.id);
+    if (te) console.warn('deleteWalk track', te.message);
+  }
+
   const { error } = await account.sb.from('walks').delete()
     .eq('id', id).eq('user_id', account.user.id);
   if (error) throw error;
-  journal.walks = journal.walks.filter(w => w.id !== id);
+  journal.walks = journal.walks.filter(w2 => w2.id !== id);
 }
 
 /* ---------------- 写入：个人资料 ---------------- */
