@@ -34,8 +34,7 @@ function loadGoogleMaps() {
 
 /* ---------------- 记录页 ---------------- */
 function openGpsRecord(routeId = null) {
-  if (!account.user) { openAuth(); return; }
-
+  // 不登录也能记 —— 轨迹先存在本机，登录后可以同步到云端。
   const sheet = $('#sheet');
   sheet.innerHTML = `
   <div class="gps-full" id="gps-full">
@@ -80,7 +79,11 @@ function openGpsRecord(routeId = null) {
   sheet.classList.add('open');
   document.body.style.overflow = 'hidden';
 
-  // 先起记录，再画界面
+  // 先起记录，再画界面。权限说明放在请求之前，
+  // 否则系统弹窗先出现，用户不知道为什么要给。
+  const statusEl = $('#gps-status', sheet);
+  if (statusEl) statusEl.textContent = '要记录路线，需要定位权限。只在你走的时候用。';
+
   gpsStart(routeId).then(() => {
     gpsSetupMap();
     gpsStartTimer();
@@ -376,11 +379,12 @@ function gpsConfirmStop() {
     const title = $('#gps-title', overlay).value.trim();
 
     try {
-      const res = await gpsStop();
+      const res = await gpsStop(title);
       gpsStopTimer();
 
-      // 同时写一条 walks 记录，让「出门记录」流水里也能看到
-      if (res && res.minutes >= 1 && account.user) {
+      // 同时写一条 walks 记录，让「出门记录」流水里也能看到。
+      // 没登录也写本地，这样保存完一定能看见。
+      if (res && (res.minutes >= 1 || res.distanceM > 0)) {
         try {
           await addWalk({
             routeId: res.routeId || 'gps',
@@ -399,7 +403,7 @@ function gpsConfirmStop() {
       await loadTrackList().catch(() => {});
       render();
 
-      if (res) openTrackSummary(res);
+      if (res && (res.localId || res.id)) openTrackSummary(res);
     } catch (e) {
       btn.disabled = false;
       btn.textContent = '结束并保存';
@@ -415,7 +419,8 @@ async function openTrackSummary(res) {
   if (!sheet) return;
 
   const rec = res || {};
-  const isFresh = !!rec.localId && !rec.uid;     // 刚走完，还没进列表
+  // 刚走完：有本地记录但还没被列表接管（uid 存在时说明来自列表）
+  const isFresh = !!rec.localId && !rec.fromList;
   const pts = await (typeof TrackStore !== 'undefined'
     ? TrackStore.pointsOf({ ...rec, source: rec.source || (rec.id ? 'cloud' : 'local'), id: rec.id })
     : Promise.resolve(rec.points || [])
@@ -499,12 +504,15 @@ async function openTrackSummary(res) {
           source: rec.source || (rec.id ? 'cloud' : 'local'),
           uid: rec.uid
         });
+        // 删完必须重新拉一次列表，否则界面上那张卡片还在
+        try { await loadTrackList(); } catch (e) { console.warn('loadTrackList', e && e.message); }
         closeSheet();
         render();
       } catch (e) {
         delBtn.disabled = false;
         delBtn.textContent = '删掉这一条';
-        alert(String((e && e.message) || e));
+        const msg = String((e && e.message) || e);
+        alert(/未登录/.test(msg) ? '这条在云端，先登录才能删。' : ('删除失败：' + msg));
       }
     };
   }

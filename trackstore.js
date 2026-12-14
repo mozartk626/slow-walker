@@ -233,23 +233,46 @@ const TrackStore = (() => {
   };
 })();
 
-/* 删除一条轨迹 —— 云端和本地都清干净 */
+/* 删除一条轨迹 —— 云端和本地都清干净
+   rec 可以来自列表（uid + source），也可以来自刚走完的回顾页（localId / id）。
+   云端删成功后返回 { removedFromCloud: true }，调用方可以据此判断。 */
 async function deleteTrack(rec) {
-  if (!rec) return;
+  if (!rec) return { removedFromCloud: false };
 
-  // 本地：删掉这条（含逐点）
-  if (rec.localId) {
-    await TrackStore.deleteLocal(rec.localId).catch(() => {});
-  } else if (rec.source === 'local' && rec.uid) {
-    await TrackStore.deleteLocal(rec.uid).catch(() => {});
+  // 1) 本地：按 localId 删；列表里的本机记录 uid 就是本地主键
+  const localKeys = new Set();
+  if (rec.localId) localKeys.add(String(rec.localId));
+  if (rec.source === 'local' && rec.uid && String(rec.uid).startsWith('local-')) localKeys.add(String(rec.uid));
+  if (rec.source === 'local' && rec.id && String(rec.id).startsWith('local-')) localKeys.add(String(rec.id));
+  // 已同步的本地副本（syncedTrackId 指向云端 id）也要跟着删，否则会以「本机」身份再冒出来
+  if (rec.source === 'cloud' && rec.id != null) {
+    try {
+      const rows = await TrackStore.listLocal();
+      (rows || []).forEach(r => {
+        if (r.syncedTrackId != null && String(r.syncedTrackId) === String(rec.id)) localKeys.add(String(r.id));
+      });
+    } catch {}
+  }
+  for (const k of localKeys) {
+    await TrackStore.deleteLocal(k).catch(() => {});
   }
 
-  // 云端：删 tracks，track_points 由外键 cascade 连带删除
-  if (rec.source === 'cloud' && account.sb && account.user) {
+  // 2) 云端：先删逐点（防止 RLS 没给 cascade 权限时残留），再删 tracks
+  const cloudId = (rec.source === 'cloud') ? rec.id
+    : (rec.id != null && !String(rec.id).startsWith('local-') ? rec.id : null);
+
+  if (cloudId != null && account.sb && account.user) {
+    const { error: pe } = await account.sb.from('track_points').delete()
+      .eq('track_id', cloudId).eq('user_id', account.user.id);
+    if (pe) console.warn('deleteTrack points', pe.message);
+
     const { error } = await account.sb.from('tracks').delete()
-      .eq('id', rec.id).eq('user_id', account.user.id);
+      .eq('id', cloudId).eq('user_id', account.user.id);
     if (error) throw error;
+    return { removedFromCloud: true };
   }
+
+  return { removedFromCloud: false };
 }
 
 /* 删除一条 walks 记录（出门记录卡片） */

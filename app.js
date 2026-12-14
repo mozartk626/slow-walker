@@ -10,6 +10,7 @@ const ICONS = {
   run: '<circle cx="14" cy="5" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 9 8 12l1 4-3 4M12 9l4 2 1 4-3 2M9 16l4 1 1 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
   rain: '<path d="M7 15a4 4 0 0 1 .6-8 5 5 0 0 1 9.6 1.4A3.3 3.3 0 0 1 17 15H7Zm2 3-1 3m5-3-1 3m5-3-1 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
   back: '<path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   check: '<path d="M4 12.5l5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   nav: '<path d="M20 4 4 11l7 2 2 7 7-16Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
   car: '<path d="M4 16v-3l2-5h12l2 5v3M4 16h16M7 16v2m10-2v2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8" cy="13" r="1" fill="currentColor"/><circle cx="16" cy="13" r="1" fill="currentColor"/>',
@@ -22,6 +23,16 @@ const ICONS = {
 };
 
 const icon = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+
+/* 狗的代词：登录了看 profile，没登录看本机存的性别 */
+function dogPronoun() {
+  if (typeof journal !== 'undefined' && journal.profile) {
+    if (journal.profile.dog_sex === 'female') return '她';
+    if (journal.profile.dog_sex === 'male') return '他';
+  }
+  if (typeof localDogPronoun === 'function') return localDogPronoun();
+  return '它';
+}
 
 /* ---------------- state ---------------- */
 const store = {
@@ -85,7 +96,18 @@ async function loadWeather() {
     ]);
 
     const item = fcast.items[0];
-    const area = item.forecasts.find(f => f.area === 'Tanglin') || item.forecasts.find(f => f.area === 'City');
+    // 按用户确认过的家位置，挑最近的气象区（NEA 给了每个区的中心坐标）
+    const meta = Array.isArray(fcast.area_metadata) ? fcast.area_metadata : [];
+    let nearest = null, nearD = Infinity;
+    for (const m of meta) {
+      const loc = m && m.label_location;
+      if (!loc) continue;
+      const d = Math.hypot(loc.latitude - HOME.lat, loc.longitude - HOME.lng);
+      if (d < nearD) { nearD = d; nearest = m.name; }
+    }
+    const area = (nearest && item.forecasts.find(f => f.area === nearest))
+      || item.forecasts.find(f => f.area === 'Tanglin')
+      || item.forecasts.find(f => f.area === 'City');
     const risk = rainRisk(area?.forecast);
 
     const st = temp.data.stations;
@@ -102,7 +124,7 @@ async function loadWeather() {
 
     state.weather = {
       forecast: area?.forecast || '—',
-      area: area?.area || 'Tanglin',
+      area: area?.area || nearest || 'Tanglin',
       rainRisk: risk,
       airC: best,
       uv: uvIdx,
@@ -123,23 +145,30 @@ function renderWeather() {
   const w = state.weather;
 
   if (state.wxState === 'loading') {
-    el.innerHTML = `<span class="wx-dot"></span><span>正在取 NEA 天气…</span>`;
+    el.innerHTML = `<span class="wx-dot"></span><span class="wx-line">正在取 NEA 天气…</span>`;
     return;
   }
   if (state.wxState === 'error' || !w) {
-    el.innerHTML = `<span class="wx-dot warn"></span><span>拿不到实时天气，路线仍按气候平均排序</span>`;
+    el.innerHTML = `<span class="wx-dot warn"></span><span class="wx-body"><span class="wx-line">没拿到天气，这次没按天气排序</span><span class="wx-sub">路线按你选的心情和筛选条件排</span></span>`;
     return;
   }
 
   const pawDanger = w.pavementC > 52;
   const dot = pawDanger ? 'bad' : w.rainRisk > 0.5 ? 'warn' : 'ok';
-  const pawTxt = pawDanger ? `路面约 <b>${Math.round(w.pavementC)}°</b>，烫脚` : `路面约 <b>${Math.round(w.pavementC)}°</b>`;
-  const pronoun = (journal.profile && journal.profile.dog_sex === 'female') ? '她' : (journal.profile && journal.profile.dog_sex === 'male') ? '他' : localDogPronoun();
+  const pronoun = dogPronoun();
+  const pawTxt = pawDanger ? `路面 ${Math.round(w.pavementC)}° 烫脚` : `路面 ${Math.round(w.pavementC)}°`;
   const hotNote = pawDanger ? ` · ${pronoun}的脚垫会不舒服` : '';
+
   el.innerHTML = `
     <span class="wx-dot ${dot}"></span>
-    <span><b>${w.area}</b> · ${w.forecast} · ${pawTxt}${hotNote}</span>
-    <span class="wx-more">${w.airC ? Math.round(w.airC) + '°C · ' : ''}UV ${w.uv}</span>`;
+    <span class="wx-body">
+      <span class="wx-line"><b>${w.area}</b><i>·</i>${w.forecast}</span>
+      <span class="wx-sub">${pawTxt}${hotNote}</span>
+    </span>
+    <span class="wx-temp">
+      <b>${w.airC ? Math.round(w.airC) + '°' : '—'}</b>
+      <small>UV ${w.uv}</small>
+    </span>`;
 }
 
 /* ---------------- scoring ---------------- */
@@ -158,7 +187,8 @@ function scoreRoute(r) {
     const wet = w.rainRisk > 0.5;
     if (wet) {
       s += (r.shadePct >= 90 ? 18 : r.shadePct >= 75 ? 8 : -10);
-      if (r.caution && /有盖|遮荫/.test(r.caution)) s += 4;
+      // 有盖是路线自己的属性，不是从注意事项里猜出来的
+      if (r.covered) s += 22;
     }
     if (w.pavementC > 52) {
       s += r.shadePct >= 80 ? 12 : r.shadePct >= 60 ? 0 : -14;
@@ -166,6 +196,9 @@ function scoreRoute(r) {
     }
     if (w.uv >= 8 && r.shadePct < 40) s -= 8;
   }
+
+  // 没实地确认过的路线不能当第一推荐，但保留在折叠列表里让用户知道它的存在
+  if (r.verified === false) s -= 28;
 
   for (const f of state.filters) {
     if (f === 'shade' && r.shadePct < 70) s -= 30;
@@ -189,66 +222,187 @@ function filteredRoutes() {
 }
 
 /* ---------------- views ---------------- */
-function routeCard(r, i) {
-  const visited = state.visited.has(r.id);
-  const transitLabel = {
+function transitText(r) {
+  return {
     'none': '全程走',
     'optional': '可打车回',
     'grab-home': '回程打车',
     'grab-both': '来回打车'
   }[r.transit];
+}
 
-  const shadeCol = r.shadePct;
-  const metrics = [
-    `<span class="metric"><b>${r.walkMin}</b> 分钟</span>`,
-    `<span class="metric"><b>${r.distanceKm}</b> km</span>`,
-    `<span class="metric">${transitLabel}</span>`
+/* 阴凉 → 左侧色块的色调。green = 很阴凉，mixed = 一半，sun = 晒 */
+function shadeTone(shadePct) {
+  return shadePct >= 80 ? 'green' : shadePct >= 60 ? 'mixed' : 'sun';
+}
+
+/* 「待实地确认」小标记：没走过、数据没核过的路线要自己说出来 */
+function pendingTag(r) {
+  return r.verified === false
+    ? `<span class="tag-pending">待实地确认</span>`
+    : '';
+}
+
+function routeCard(r, i) {
+  const visited = state.visited.has(r.id);
+  const tone = shadeTone(r.shadePct);
+  const thumbIcon = r.offleash ? 'run' : (r.water.length ? 'drop' : 'leaf');
+
+  const pills = [
+    `<span class="pill"><b>${r.walkMin}</b> 分钟</span>`,
+    `<span class="pill"><b>${r.distanceKm}</b> km</span>`,
+    `<span class="pill">${transitText(r)}</span>`
   ];
-  if (r.offleash) metrics.push(`<span class="metric hl">可放绳</span>`);
-  if (r.water.length) metrics.push(`<span class="metric hl">${icon('drop')}水碗 ${r.water.length}</span>`);
+  if (r.offleash) pills.push(`<span class="pill hot">可放绳</span>`);
+  if (r.water.length) pills.push(`<span class="pill cool">${icon('drop')}水碗 ${r.water.length}</span>`);
 
   return `
-  <article class="card ${visited ? 'visited' : ''}" data-route="${r.id}" tabindex="0" role="button">
-    <div class="card-top">
-      <h4>${r.title}</h4>
+  <article class="rcard ${visited ? 'visited' : ''}" data-route="${r.id}" tabindex="0" role="button">
+    <div class="rcard-thumb tone-${tone}">
+      <span class="rcard-icon">${icon(thumbIcon)}</span>
     </div>
-    <p class="sum">${r.summary}</p>
-    <div class="metrics">${metrics.join('')}</div>
-    <div class="shadebar">
-      <div class="shadebar-track"><i class="s" style="width:${shadeCol}%"></i><i class="o" style="width:${100 - shadeCol}%"></i></div>
-      <span>阴凉 ${shadeCol}%</span>
+    <div class="rcard-body">
+      <h4>${r.title}${visited ? `<span class="rcard-check">${icon('check')}</span>` : ''}</h4>
+      <p class="rcard-sum">${r.summary}</p>
+      <div class="rcard-pills">${pills.join('')}</div>
+      <div class="shadebar">
+        <div class="shadebar-track"><i class="s" style="width:${r.shadePct}%"></i><i class="o" style="width:${100 - r.shadePct}%"></i></div>
+        <span>阴凉 ${r.shadePct}%</span>
+      </div>
+      ${r.verified === false ? `<div class="rcard-flags">${pendingTag(r)}</div>` : ''}
     </div>
   </article>`;
 }
 
+/* 推荐理由：由天气和心情拼一句话，不是复述摘要 */
+function reasonFor(r) {
+  const w = state.weather;
+  const bits = [];
+
+  if (w) {
+    if (w.pavementC > 52 && r.shadePct >= 80) {
+      bits.push(`路面 ${Math.round(w.pavementC)}°，这条阴凉 ${r.shadePct}%`);
+    } else if (w.pavementC > 52 && r.shadePct < 50) {
+      bits.push(`路面 ${Math.round(w.pavementC)}°，这条晒，晚点再走`);
+    } else if (w.rainRisk > 0.5 && r.covered) {
+      bits.push(`可能会下雨，这条几乎全程有盖`);
+    } else if (w.rainRisk > 0.5) {
+      bits.push(`可能会下雨，阴凉 ${r.shadePct}% 能躲一阵`);
+    } else {
+      bits.push(`现在 ${w.forecast}，${Math.round(w.pavementC)}°`);
+    }
+  }
+
+  if (state.mood === 'run' && r.offleash) bits.push('真的能放绳');
+  else if (state.mood === 'sit' && r.water.length) bits.push(`路上有 ${r.water.length} 个水碗`);
+  else if (state.mood === 'clear' && r.shadePct >= 80) bits.push('人少，树荫厚');
+  else if (state.mood === 'green') bits.push('一路有东西可看');
+  else if (state.mood === 'rain' && r.covered) bits.push('下雨也不用打伞');
+
+  if (!state.visited.has(r.id)) bits.push('还没走过');
+  else bits.push('走过一次了，可以再走');
+
+  return bits.filter(Boolean).join('，');
+}
+
+/* 「今天走这条」大卡：结论 + 一个主按钮 */
+function heroRouteCard(r) {
+  const visited = state.visited.has(r.id);
+  const tone = shadeTone(r.shadePct);
+  const pronoun = dogPronoun();
+
+  const pills = [
+    `<span class="pill"><b>${r.walkMin}</b> 分钟</span>`,
+    `<span class="pill"><b>${r.distanceKm}</b> km</span>`,
+    `<span class="pill">${transitText(r)}</span>`
+  ];
+  if (r.offleash) pills.push(`<span class="pill hot">可放绳</span>`);
+  if (r.water.length) pills.push(`<span class="pill cool">${icon('drop')}水碗 ${r.water.length}</span>`);
+
+  return `
+  <article class="hero-card tone-${tone}">
+    <div class="hero-card-top">
+      <span class="hero-eyebrow">${icon('paw')}今天走这条</span>
+      ${r.verified === false ? pendingTag(r) : ''}
+    </div>
+    <h3 class="hero-title" data-route="${r.id}" role="button" tabindex="0">${r.title}</h3>
+    <p class="hero-why">${reasonFor(r)}</p>
+    <p class="hero-sum">${r.summary}</p>
+    <div class="rcard-pills">${pills.join('')}</div>
+    <button class="hero-cta" data-start-this="${r.id}">
+      <span>开始走这条</span>
+      <small>同时开 GPS 记录 · 走完存成一条轨迹</small>
+    </button>
+    <button class="hero-nav" data-nav-this="${r.id}">${icon('nav')}只开 Google Maps 导航</button>
+    ${visited ? `<p class="hero-note">${icon('check')}你们走过这条</p>` : ''}
+  </article>`;
+}
+
+/* 「你现在在哪」——和「家」分开显示，免得以为家位置错了
+   只有真的拿到位置才显示。没权限 / 不支持 / 正在定位都返回空字符串：
+   首页不该出现一条像报错的东西，用户也没要求过定位。 */
+function hereStripHTML() {
+  if (typeof HERE === 'undefined') return '';
+  if (HERE.state !== 'ok' || HERE.lat == null) return '';
+
+  const homeName = shortLabel(HOME.label);
+  const dist = hereDistanceM();
+  const place = HERE.label ? shortLabel(HERE.label) : null;
+  const nearHome = dist != null && dist < 120;
+
+  if (nearHome) {
+    return `<div class="here-strip">
+      <span class="here-dot ok"></span>
+      <span class="here-text">你现在就在家附近${place ? `（${escapeHTML(place)}）` : ''}</span>
+    </div>`;
+  }
+
+  return `<div class="here-strip away">
+    <span class="here-dot warn"></span>
+    <span class="here-text">
+      你现在在 <b>${escapeHTML(place || '外面')}</b>${dist != null ? ` · ${hereText()}` : ''}
+      <small>路线和天气按「${escapeHTML(homeName)}」算</small>
+    </span>
+    <button class="here-btn" data-home-to-here>把这里当家</button>
+  </div>`;
+}
+
 function renderToday() {
   const list = filteredRoutes();
-  const pronoun = (journal.profile && journal.profile.dog_sex === 'female') ? '她' : (journal.profile && journal.profile.dog_sex === 'male') ? '他' : localDogPronoun();
+  const pronoun = dogPronoun();
   const moodName = MOODS.find(m => m.id === state.mood)?.label;
   const moodLabel = (m) => m.id === 'run' ? `让${pronoun}跑` : m.label;
 
-  const head = state.mood
+  // 「没去过」筛选开启时，大卡优先从未走过的路线里选
+  const pool = state.filters.has('new')
+    ? [...list.filter(r => !state.visited.has(r.id)), ...list.filter(r => state.visited.has(r.id))]
+    : list;
+
+  const top = pool[0] || null;
+  const rest = pool.slice(1);
+  const alts = rest.slice(0, 2);
+  const more = rest.slice(2);
+
+  const filterDefs = [
+    ['shade', '阴凉 > 70%'],
+    ['offleash', '能放绳'],
+    ['water', '有水碗'],
+    ['short', '40 分钟内'],
+    ['nowalk', '全程走'],
+    ['new', '没去过']
+  ];
+  const activeFilters = state.filters.size;
+
+  // 推荐区的标题：选了心情说心情，没选就说天气
+  const recHead = state.mood
     ? `<h3>今天想：${moodName}</h3><em>${list.length} 条</em>`
-    : `<h3>今天想干嘛</h3><em>先选一个</em>`;
+    : (state.weather
+        ? `<h3>不想选？按今天天气排的</h3><em>${list.length} 条</em>`
+        : `<h3>先看看这几条</h3><em>${list.length} 条</em>`);
 
   return `
-  <div class="hero">
-    <img src="art/hero.png" alt="" style="object-position: 70% center">
-  </div>
-
-  <div class="start-walk-wrap">
-    <button class="start-walk" data-start-gps>
-      <span class="sw-icon">${icon('nav')}</span>
-      <span class="sw-main">
-        <b>开始记录今天的路线</b>
-        <small>实时 GPS · 走完自动存轨迹</small>
-      </span>
-      <span class="sw-go">开始</span>
-    </button>
-  </div>
-
   <div class="moods">
-    <h2>你的 30–60 分钟</h2>
+    <h2>你的半小时到一小时</h2>
     <div class="mood-grid">
       ${MOODS.map(m => `
         <button class="mood" data-mood="${m.id}" aria-pressed="${state.mood === m.id}">
@@ -259,24 +413,52 @@ function renderToday() {
   </div>
 
   <div class="routes">
-    <div class="routes-head">${head}</div>
-    ${list.length ? list.map(routeCard).join('') : `<div class="empty">这个组合下没有路线。<br>去掉一两个条件试试。</div>`}
+    <div class="routes-head">${recHead}</div>
+
+    ${top ? heroRouteCard(top) : ''}
+
+    ${alts.length ? `
+      <div class="alt-head">备选</div>
+      ${alts.map(routeCard).join('')}` : ''}
+
+    ${more.length ? `
+      <details class="more-wrap">
+        <summary class="more-toggle">看全部 ${list.length} 条</summary>
+        <div class="more-list">${more.map(routeCard).join('')}</div>
+      </details>` : ''}
+
+    ${list.length ? '' : `<div class="empty">这个组合下没有路线。<br>去掉一两个条件试试。</div>`}
   </div>
 
-  <div class="filters">
-    ${[
-      ['shade', '阴凉 > 70%'],
-      ['offleash', '能放绳'],
-      ['water', '有水碗'],
-      ['short', '40 分钟内'],
-      ['nowalk', '全程走'],
-      ['new', '没去过']
-    ].map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${state.filters.has(k)}">${l}</button>`).join('')}
+  <div class="start-walk-wrap">
+    <button class="start-walk secondary" data-start-gps>
+      <span class="sw-icon">${icon('route')}</span>
+      <span class="sw-main">
+        <b>不挑路线，随便走一圈</b>
+        <small>只开 GPS 记录，走完存成一条轨迹</small>
+      </span>
+      <span class="sw-go">开始</span>
+    </button>
+    ${hereStripHTML()}
+  </div>
+
+  <div class="filter-block">
+    <details class="filter-details" ${activeFilters ? 'open' : ''}>
+      <summary class="filter-head">
+        <h2>再筛一下${activeFilters ? ` · 已选 ${activeFilters} 个` : ''}</h2>
+        <span class="filter-caret">${icon('back')}</span>
+      </summary>
+      <div class="filters">
+        <button class="chip chip-all" data-filter-all aria-pressed="${activeFilters === 0}">全部</button>
+        ${filterDefs.map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${state.filters.has(k)}">${l}</button>`).join('')}
+      </div>
+      ${activeFilters ? `<div class="filter-foot"><button class="filter-clear" data-filter-clear>清掉 ${activeFilters} 个条件</button></div>` : ''}
+    </details>
   </div>
 
   <p class="footnote">
     数据：NEA 两小时预报 / 实时气温 / UV，每 5 分钟更新一次。路线与时长是估算值，实地走一遍后修正。
-    水碗标记需要人工确认，标为「确认」的是实地看过的。
+    水碗标记需要人工确认，标为「确认」的是实地看过的；路线同理，没标「待实地确认」的才是实地核过的。
   </p>`;
 }
 
@@ -301,8 +483,8 @@ function renderCollection() {
     <img src="art/path.png" alt="" style="object-position:55% center">
   </div>
   <div class="section" style="padding-top:18px">
-    <h2 style="margin:0;font-family:var(--serif);font-size:26px;font-weight:400;letter-spacing:-.01em">${dogName}走过的地方</h2>
-    <p style="margin:6px 0 0;font-size:13px;color:var(--ink-2)">每走完一条，这块地图就多一点。</p>
+    <h2 class="page-title">${dogName}走过的地方</h2>
+    <p class="page-sub">每走完一条，这块地图就多一点。</p>
     ${accountStripHTML()}
   </div>
 
@@ -313,31 +495,27 @@ function renderCollection() {
     <div class="stat"><p class="k">放绳次数</p><p class="v">${offleash}<small>处</small></p></div>
   </div>
 
-  <div class="section">
-    <h3>点亮的地图</h3>
-  </div>
+  <div class="section"><h3>点亮的地图</h3></div>
   ${mapSVG()}
 
-  <div class="section">
-    <h3>徽章</h3>
-  </div>
+  <div class="section"><h3>徽章</h3></div>
   <div class="badge-grid">
     ${badges.map(b => `<div class="badge ${b.on ? 'on' : ''}"><p class="b-name">${b.name}</p><p class="b-desc">${b.desc}</p></div>`).join('')}
   </div>
 
-  <div class="section">
-    <h3>已走过</h3>
-  </div>
-  <div class="routes" style="padding:0 20px">
-    ${ROUTES.filter(r => state.visited.has(r.id)).map(r => `
-      <article class="card visited" data-route="${r.id}" tabindex="0" role="button">
-        <h4 style="font-size:14.5px">${r.title}</h4>
-        <div class="metrics" style="margin-top:8px">
-          <span class="metric"><b>${r.walkMin}</b> 分钟</span>
-          <span class="metric"><b>${r.distanceKm}</b> km</span>
-          ${r.offleash ? '<span class="metric hl">可放绳</span>' : ''}
-        </div>
-      </article>`).join('') || `<div class="empty">还没有。去 Today 挑一条走。</div>`}
+  <div class="block">
+    <div class="block-head">
+      <h3>已走过 <span class="h-count">${total}</span></h3>
+    </div>
+    <div class="routes block-body">
+      ${ROUTES.filter(r => state.visited.has(r.id)).map(r => `
+        <article class="visited-row" data-route="${r.id}" tabindex="0" role="button">
+          <span class="visited-dot"></span>
+          <span class="visited-name">${r.title}</span>
+          <span class="visited-meta">${r.walkMin} 分钟 · ${r.distanceKm} km</span>
+        </article>`).join('')
+        || `<div class="empty-soft">你们还没一起走过这一带。去 Today 挑一条出发吧。</div>`}
+    </div>
   </div>
 
   ${trackListHTML()}
@@ -350,22 +528,21 @@ function trackListHTML() {
   const list = (typeof trackList !== 'undefined' && trackList) ? trackList : [];
   const pending = (typeof localPendingCount !== 'undefined') ? localPendingCount : 0;
 
-  const head = `<div class="section">
+  const head = `<div class="block-head">
     <h3>轨迹 <span class="h-count">${list.length}</span></h3>
+    ${pending > 0 ? `<span class="block-tag">${pending} 条在本机</span>` : ''}
   </div>`;
 
   if (!list.length) {
-    return `${head}
-    <div class="section" style="padding-top:0">
-      <div class="empty">还没有轨迹。点首页的「开始记录」，边走边记。</div>
+    return `<div class="block soft">
+      ${head}
+      <div class="block-body"><div class="empty-soft">还没有单独记过的路线。下次出门点首页的「开始记录」，走完就有一条了。</div></div>
     </div>`;
   }
 
   const syncBanner = (pending > 0 && account.user)
-    ? `<div class="section" style="padding-top:0">
-        <div class="note-box info">${icon('info')}<span>有 ${pending} 条还在本机。${''}
-        <button class="link-btn" data-sync-tracks>同步到云端</button></span></div>
-      </div>`
+    ? `<div class="note-box info" style="margin:0 0 10px">${icon('info')}<span>有 ${pending} 条还在本机。
+        <button class="link-btn" data-sync-tracks>同步到云端</button></span></div>`
     : '';
 
   const cards = list.map(t => {
@@ -383,10 +560,14 @@ function trackListHTML() {
           <p class="track-stats">${dist} · ${t.minutes || 0} 分钟${t.note ? ' · ' + escapeHTML(t.note) : ''}</p>
         </div>
         ${unsynced ? `<span class="track-badge">本机</span>` : ''}
+        <button class="track-del" data-del-track-uid="${escapeHTML(t.uid)}" aria-label="删除这条轨迹">${icon('x')}</button>
       </article>`;
   }).join('');
 
-  return `${head}${syncBanner}<div class="track-list">${cards}</div>`;
+  return `<div class="block">
+    ${head}
+    <div class="block-body">${syncBanner}<div class="track-list">${cards}</div></div>
+  </div>`;
 }
 
 /* 遛狗日志：像 running log 一样的按天流水 */
@@ -395,28 +576,28 @@ function walkLogHTML() {
   const ws = journal.walks || [];
 
   if (!account.user) {
-    return `
-    <div class="section">
-      <h3>出门记录</h3>
-      <div class="note-box info">${icon('info')}<span>登录后，每次出门都能记一笔，
-      路线、时长、心情、随手记都会存下来，换手机也在。</span></div>
+    return `<div class="block">
+      <div class="block-head"><h3>出门记录</h3></div>
+      <div class="block-body">
+        <div class="empty-soft">登录后，每次出门都能记一笔 —— 路线、时长、心情、随手记都会存下来，换手机也在。</div>
+      </div>
     </div>`;
   }
 
   if (!ws.length) {
-    return `
-    <div class="section">
-      <h3>出门记录</h3>
-      <div class="empty">还没有记录。打开任意一条路线，点「记一笔」。</div>
+    return `<div class="block">
+      <div class="block-head"><h3>出门记录</h3></div>
+      <div class="block-body">
+        <div class="empty-soft">还没有记过。打开任意一条路线，点「记一笔」就好。</div>
+      </div>
     </div>`;
   }
 
-  return `
-  <div class="section">
-    <h3>出门记录 <span class="h-count">${ws.length}</span></h3>
-  </div>
-  <div class="walk-list">
-    ${ws.map(walkCardHTML).join('')}
+  return `<div class="block">
+    <div class="block-head"><h3>出门记录 <span class="h-count">${ws.length}</span></h3></div>
+    <div class="block-body">
+      <div class="walk-list">${ws.map(walkCardHTML).join('')}</div>
+    </div>
   </div>`;
 }
 
@@ -525,6 +706,14 @@ function mapSVG() {  const W = 420, H = 210;
   </div>`;
 }
 
+/* 从家出发走到这条路线第一个途经点的 Google Maps 步行导航 */
+function openGoogleNav(r) {
+  const dest = PLACES[r.waypoints[0]];
+  if (!dest) return;
+  const url = `https://www.google.com/maps/dir/?api=1&origin=${HOME.lat},${HOME.lng}&destination=${dest.lat},${dest.lng}&travelmode=walking`;
+  window.open(url, '_blank');
+}
+
 /* ---------------- detail sheet ---------------- */
 function openRoute(id, opts = {}) {
   const r = ROUTES.find(x => x.id === id);
@@ -542,8 +731,7 @@ function openRoute(id, opts = {}) {
   const sheet = $('#sheet');
 
   const visited = state.visited.has(r.id);
-  const startName = 'Jalan Mutiara (家)';
-  const transitLabel = { 'none': '全程走', 'optional': '可打车回', 'grab-home': '回程打车', 'grab-both': '来回打车' }[r.transit];
+  const startName = shortLabel(HOME.label) + '（家）';
 
   const tl = [];
   tl.push(`<div class="tl-item home">
@@ -593,23 +781,27 @@ function openRoute(id, opts = {}) {
         <span class="metric"><b>${r.walkMin}</b> 分钟</span>
         <span class="metric"><b>${r.distanceKm}</b> km</span>
         <span class="metric">阴凉 <b>${r.shadePct}%</b></span>
-        <span class="metric">${transitLabel}</span>
+        <span class="metric">${transitText(r)}</span>
         ${r.offleash ? '<span class="metric hl">可放绳</span>' : ''}
       </div>
     </div>
 
-    <div class="actions">
-      <button class="btn primary" data-nav>${icon('nav')}开始导航</button>
-      <button class="btn grab" data-grab>${icon('car')}叫车 <small>回程</small></button>
-    </div>
-
-    <div class="actions" style="margin-top:-4px">
-      <button class="btn soft" data-gps-here>${icon('route')}GPS 记录这条</button>
-      <button class="btn soft" data-log-walk>${icon('check')}手动记一笔</button>
-    </div>
-
-    <div class="actions" style="margin-top:-4px">
-      <button class="btn soft" data-add-spot>${icon('map')}标记地点</button>
+    <div class="detail-cta">
+      <button class="cta-main" data-nav>
+        ${icon('nav')}
+        <span>
+          <b>开始导航</b>
+          <small>Google Maps · 步行 ${r.walkMin} 分钟</small>
+        </span>
+      </button>
+      <div class="cta-row">
+        <button class="cta-mini" data-gps-here>${icon('route')}<span>记录这条</span></button>
+        <button class="cta-mini" data-log-walk>${icon('check')}<span>记一笔</span></button>
+        <button class="cta-mini" data-add-spot>${icon('map')}<span>标记地点</span></button>
+        ${(r.transit === 'grab-home' || r.transit === 'grab-both')
+          ? `<button class="cta-mini" data-grab>${icon('car')}<span>叫车</span></button>`
+          : ''}
+      </div>
     </div>
 
     ${journal.spots.length ? `
@@ -625,6 +817,7 @@ function openRoute(id, opts = {}) {
       <div class="timeline">${tl.join('')}</div>
     </div>
 
+    ${r.verified === false ? `<div class="section"><div class="note-box warn">${icon('alert')}<span><b>这条还没实地确认。</b>标题、距离和时长都是按公开资料估的，具体哪几段能带狗走，等实地走过一次再改。</span></div></div>` : ''}
     ${r.caution ? `<div class="section"><div class="note-box caution">${icon('alert')}<span><b>注意。</b>${r.caution}</span></div></div>` : ''}
     ${ruleNote ? `<div class="section">${ruleNote}</div>` : ''}
 
@@ -649,11 +842,7 @@ function openRoute(id, opts = {}) {
     render();
   };
   const nav = $('[data-nav]', sheet);
-  if (nav) nav.onclick = () => {
-    const dest = PLACES[r.waypoints[0]];
-    const url = `https://www.google.com/maps/dir/?api=1&origin=${HOME.lat},${HOME.lng}&destination=${dest.lat},${dest.lng}&travelmode=walking`;
-    window.open(url, '_blank');
-  };
+  if (nav) nav.onclick = () => openGoogleNav(r);
   const grab = $('[data-grab]', sheet);
   if (grab) grab.onclick = () => {
     window.open('https://grab.onelink.me/2695613898?pid=prototype', '_blank');
@@ -673,11 +862,11 @@ function openRoute(id, opts = {}) {
 
 function weatherBlock(r) {
   const w = state.weather;
-  if (!w) return `<div class="note-box info">${icon('info')}<span>天气数据未加载，按季节平均判断。</div>`;
+  if (!w) return `<div class="note-box info">${icon('info')}<span>没拿到天气，出门前看一眼天。</span></div>`;
   const wet = w.rainRisk > 0.5;
   const hot = w.pavementC > 52;
   const lines = [];
-  const pronoun = (journal.profile && journal.profile.dog_sex === 'female') ? '她' : (journal.profile && journal.profile.dog_sex === 'male') ? '他' : localDogPronoun();
+  const pronoun = dogPronoun();
   lines.push(`预报 <b>${w.forecast}</b>，降雨概率约 <b>${Math.round(w.rainRisk * 100)}%</b>。`);
   lines.push(`路面估算 <b>${Math.round(w.pavementC)}°C</b>${hot ? '，超过烫脚阈值，尽量走草地和树荫' : '，可以走' }。`);
   if (wet && r.shadePct >= 80) lines.push(`这条路线阴凉 <b>${r.shadePct}%</b>，雨来得急时能找到树冠暂避。`);
@@ -713,22 +902,81 @@ function render() {
     state.filters.has(k) ? state.filters.delete(k) : state.filters.add(k);
     render();
   });
+  const filterAll = $('[data-filter-all]');
+  if (filterAll) filterAll.onclick = () => { state.filters.clear(); render(); };
+  const filterClear = $('[data-filter-clear]');
+  if (filterClear) filterClear.onclick = () => { state.filters.clear(); render(); };
   $$('[data-route]').forEach(c => {
     c.onclick = () => openRoute(c.dataset.route);
     c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRoute(c.dataset.route); } };
   });
   $$('[data-account]').forEach(b => b.onclick = openAuth);
   $$('[data-start-gps]').forEach(b => b.onclick = () => openGpsRecord(null));
+
+  // 大卡主按钮：一边开 GPS 记录，一边把这条路线挂到这次记录上
+  $$('[data-start-this]').forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    openGpsRecord(b.dataset.startThis);
+  });
+
+  // 大卡上的「只开导航」：不开记录，只跳 Google Maps
+  $$('[data-nav-this]').forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const r = ROUTES.find(x => x.id === b.dataset.navThis);
+    if (r) openGoogleNav(r);
+  });
+
+  // 大卡标题：点进去看详情
+  $$('.hero-title[data-route]').forEach(t => {
+    const go = () => openRoute(t.dataset.route);
+    t.onclick = go;
+    t.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
+  });
+
+  // 「把这里当家」：用当前定位替换家位置
+  const toHere = $('[data-home-to-here]');
+  if (toHere) toHere.onclick = () => {
+    if (HERE.lat == null) return;
+    const label = HERE.label || '当前位置';
+    try {
+      localStorage.setItem('walk:home', label);
+      localStorage.setItem('walk:home_lat', String(HERE.lat));
+      localStorage.setItem('walk:home_lng', String(HERE.lng));
+    } catch {}
+    if (typeof applyHome === 'function') applyHome();
+    if (typeof loadWeather === 'function') loadWeather();
+    render();
+  };
+
   if (state.tab === 'profile') bindProfile();
 
   // 轨迹卡片：点开回顾地图
   $$('[data-track-uid]').forEach(c => {
     const open = () => {
       const rec = trackList.find(t => String(t.uid) === c.dataset.trackUid);
-      if (rec) openTrackSummary(rec);
+      if (rec) openTrackSummary({ ...rec, fromList: true });
     };
     c.onclick = open;
     c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+  });
+
+  // 轨迹卡片上的删除按钮：不用点进去也能删
+  $$('[data-del-track-uid]').forEach(b => b.onclick = async e => {
+    e.stopPropagation();
+    e.preventDefault();
+    const rec = trackList.find(t => String(t.uid) === b.dataset.delTrackUid);
+    if (!rec) return;
+    if (!confirm('删掉这条轨迹？删了就找不回来了。')) return;
+    b.disabled = true;
+    try {
+      await deleteTrack({ id: rec.id, localId: rec.localId, source: rec.source, uid: rec.uid });
+      await loadTrackList();
+      render();
+    } catch (err) {
+      b.disabled = false;
+      const msg = String((err && err.message) || err);
+      alert(/未登录/.test(msg) ? '这条在云端，先登录才能删。' : ('删除失败：' + msg));
+    }
   });
 
   // 把本机轨迹同步到云端
@@ -774,9 +1022,29 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet()
 
 clock();
 setInterval(clock, 30000);
+if (typeof applyHome === 'function') applyHome();
 render();
 loadWeather();
+// 不主动要定位。只在用户点「开始走这条 / 随便走一圈」时，
+// 由 GPS 记录本身去要权限（那时候用户知道为什么要）。
 setInterval(loadWeather, 5 * 60 * 1000);
+
+// 往下滚时把顶栏收紧一点，把空间让给内容
+(() => {
+  const bar = $('.topbar');
+  if (!bar) return;
+  let ticking = false;
+  const apply = () => {
+    bar.classList.toggle('compact', window.scrollY > 56);
+    ticking = false;
+  };
+  window.addEventListener('scroll', () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(apply);
+  }, { passive: true });
+  apply();
+})();
 
 // Account button in topbar
 const topbarAccount = $('#topbar-account');

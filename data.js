@@ -2,7 +2,101 @@
 // estimates from Jalan Mutiara (249185); walking times assume ~4.3 km/h on a
 // leashed medium-large dog plus sniffing overhead.
 
+// 默认家位置（onboarding 里用户确认后会覆盖 HOME 的 lat/lng/label）
 const HOME = { lat: 1.2955887, lng: 103.8290996, label: 'Jalan Mutiara' };
+
+/* 把用户确认过的家位置读回来，覆盖 HOME，并刷新顶部区域名 */
+function applyHome() {
+  try {
+    const lat = Number(localStorage.getItem('walk:home_lat'));
+    const lng = Number(localStorage.getItem('walk:home_lng'));
+    const label = localStorage.getItem('walk:home');
+    if (Number.isFinite(lat) && Number.isFinite(lng) && lat && lng) {
+      HOME.lat = lat; HOME.lng = lng;
+    }
+    if (label) HOME.label = label;
+  } catch {}
+  const el = document.getElementById('brand-area');
+  if (el) el.textContent = shortLabel(HOME.label);
+  return HOME;
+}
+
+/* 顶部空间小，只留地名第一段 */
+function shortLabel(label) {
+  if (!label) return 'Jalan Mutiara';
+  return String(label).split(' · ')[0].split('（')[0].trim();
+}
+
+/* ---------------- 当前实际位置（和「家」分开） ---------------- */
+// 家 = 用户确认过的固定位置，用来算路线和天气。
+// 当前位置 = 这一次打开 App 时手机在哪，用来提醒「你离家多远了」。
+const HERE = { lat: null, lng: null, label: null, accuracy: null, at: null, state: 'idle', error: null };
+
+function hereDistanceM() {
+  if (HERE.lat == null || HOME.lat == null) return null;
+  const R = 6371000;
+  const toRad = d => d * Math.PI / 180;
+  const dLat = toRad(HERE.lat - HOME.lat);
+  const dLng = toRad(HERE.lng - HOME.lng);
+  const h = Math.sin(dLat / 2) ** 2 +
+            Math.cos(toRad(HOME.lat)) * Math.cos(toRad(HERE.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/* 反查当前地点的地名（失败就留空，不影响使用） */
+async function reverseLabel(lat, lng) {
+  try {
+    const r = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16&addressdetails=1`,
+      { headers: { Accept: 'application/json' } }
+    );
+    const j = await r.json();
+    const a = (j && j.address) || {};
+    const road = a.road || a.pedestrian || a.neighbourhood || a.suburb;
+    const area = a.suburb || a.neighbourhood || a.city_district || a.town;
+    const parts = [road, area].filter(Boolean);
+    if (parts.length) return parts.join(' · ');
+    if (j && j.display_name) return j.display_name.split(',').slice(0, 2).join(' · ');
+  } catch {}
+  return null;
+}
+
+/* 取一次当前位置，然后回调刷新界面 */
+function locateHere(onUpdate) {
+  if (!navigator.geolocation) { HERE.state = 'unsupported'; onUpdate && onUpdate(); return; }
+  HERE.state = 'locating';
+  onUpdate && onUpdate();
+
+  navigator.geolocation.getCurrentPosition(
+    async pos => {
+      const c = pos.coords;
+      HERE.lat = c.latitude;
+      HERE.lng = c.longitude;
+      HERE.accuracy = c.accuracy || null;
+      HERE.at = Date.now();
+      HERE.state = 'ok';
+      HERE.error = null;
+      onUpdate && onUpdate();          // 先出距离，地名慢一步再补
+      const label = await reverseLabel(c.latitude, c.longitude);
+      if (label) { HERE.label = label; onUpdate && onUpdate(); }
+    },
+    err => {
+      HERE.state = 'denied';
+      HERE.error = err && err.code === 1 ? '定位权限没开' : '暂时拿不到位置';
+      onUpdate && onUpdate();
+    },
+    { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+  );
+}
+
+/* 「你现在离家 3.2 公里」这类文案 */
+function hereText() {
+  const d = hereDistanceM();
+  if (d == null) return '';
+  if (d < 120) return '就在家附近';
+  if (d < 1000) return `离家 ${Math.round(d / 10) * 10} 米`;
+  return `离家 ${(d / 1000).toFixed(1)} 公里`;
+}
 
 const DOG = { name: 'Adagio', weightKg: 23, sex: 'female' };
 
@@ -32,8 +126,11 @@ const PLACES = {
   onenorth:     { name: 'one-north Park',    type: 'park',   lat: 1.3033, lng: 103.7908 },
   railcorridor: { name: 'Rail Corridor 南段', type: 'trail',  lat: 1.3075, lng: 103.7903 },
   mayfair:      { name: 'Mayfair Park 狗跑道', type: 'park',  lat: 1.3416, lng: 103.7809, offleash: true },
-  tanjong:      { name: 'Tanjong Beach',     type: 'beach',  lat: 1.2455, lng: 103.8285, offleash: true },
-  henderson:    { name: 'Henderson Waves 方向', type: 'park', lat: 1.2790, lng: 103.8155 }
+  tanjong:      { name: 'Tanjong Beach',     type: 'beach',  lat: 1.2455, lng: 103.8285 },
+  palawan:      { name: 'Palawan Dog Run',   type: 'park',   lat: 1.2492, lng: 103.8229, offleash: true },
+  henderson:    { name: 'Henderson Waves 方向', type: 'park', lat: 1.2790, lng: 103.8155 },
+  // 组屋区有盖走廊：Tiong Bahru 一带的 HDB 连廊，雨天保底用
+  tiongcorr:    { name: 'Tiong Bahru 有盖走廊', type: 'street', lat: 1.2864, lng: 103.8301 }
 };
 
 // A water point is a cafe/venue with a bowl. `bowl` is how sure we are.
@@ -56,6 +153,9 @@ const ROUTES = [
     walkMin: 30,
     shadePct: 88,
     offleash: false,
+    covered: false,
+    verified: true,
+    verifiedAt: '2026-12-14',
     transit: 'none',
     loop: true,
     dogsAllowed: 'full',
@@ -73,6 +173,9 @@ const ROUTES = [
     walkMin: 32,
     shadePct: 55,
     offleash: true,
+    covered: false,
+    verified: true,
+    verifiedAt: '2026-12-14',
     transit: 'none',
     loop: true,
     dogsAllowed: 'full',
@@ -90,6 +193,9 @@ const ROUTES = [
     walkMin: 35,
     shadePct: 70,
     offleash: false,
+    covered: false,
+    verified: true,
+    verifiedAt: '2026-12-14',
     transit: 'none',
     loop: true,
     dogsAllowed: 'full',
@@ -107,6 +213,9 @@ const ROUTES = [
     walkMin: 52,
     shadePct: 85,
     offleash: false,
+    covered: false,
+    verified: true,
+    verifiedAt: '2026-12-14',
     transit: 'grab-home',
     loop: false,
     dogsAllowed: 'full',
@@ -124,6 +233,9 @@ const ROUTES = [
     walkMin: 58,
     shadePct: 78,
     offleash: false,
+    covered: false,
+    verified: true,
+    verifiedAt: '2026-12-14',
     transit: 'optional',
     loop: true,
     dogsAllowed: 'full',
@@ -141,6 +253,9 @@ const ROUTES = [
     walkMin: 62,
     shadePct: 80,
     offleash: false,
+    covered: false,
+    verified: true,
+    verifiedAt: '2026-12-14',
     transit: 'grab-home',
     loop: false,
     dogsAllowed: 'full',
@@ -158,6 +273,9 @@ const ROUTES = [
     walkMin: 45,
     shadePct: 65,
     offleash: false,
+    covered: false,
+    verified: true,
+    verifiedAt: '2026-12-14',
     transit: 'grab-both',
     loop: false,
     dogsAllowed: 'full',
@@ -175,6 +293,9 @@ const ROUTES = [
     walkMin: 35,
     shadePct: 60,
     offleash: false,
+    covered: false,
+    verified: true,
+    verifiedAt: '2026-12-14',
     transit: 'grab-both',
     loop: true,
     dogsAllowed: 'full',
@@ -192,6 +313,9 @@ const ROUTES = [
     walkMin: 25,
     shadePct: 45,
     offleash: true,
+    covered: false,
+    verified: true,
+    verifiedAt: '2026-12-14',
     transit: 'grab-both',
     loop: true,
     dogsAllowed: 'full',
@@ -203,36 +327,62 @@ const ROUTES = [
   {
     id: 'r10',
     title: 'Tanjong Beach',
-    mood: ['run'],
-    summary: '打车 12 分钟，海边 + 沙滩，狗可以下水。工作日下午人少。',
+    mood: ['run', 'clear'],
+    summary: '打车 12 分钟，海边 + 沙滩，狗可以牵绳下水。工作日下午人少。',
     distanceKm: 2.0,
     walkMin: 40,
     shadePct: 25,
-    offleash: true,
+    offleash: false,
+    covered: false,
+    verified: true,
+    verifiedAt: '2026-12-14',
     transit: 'grab-both',
     loop: true,
     dogsAllowed: 'partial',
     waypoints: ['tanjong'],
     water: [],
     highlight: '新加坡唯一能让你觉得“出来了”的海边',
-    caution: '沙滩暴晒，下午 4 点后去；进 Sentosa 要过闸，狗走人行通道'
+    caution: '沙滩需牵绳，全程不能放绳。沙滩暴晒，下午 4 点后去；进 Sentosa 要过闸，狗走人行通道'
+  },
+  {
+    id: 'r12',
+    title: 'Palawan Dog Run',
+    mood: ['run'],
+    summary: '打车 12 分钟到 Sentosa。围起来的草地，真的能放绳跑，园内有饮水点。免费。',
+    distanceKm: 1.2,
+    walkMin: 35,
+    shadePct: 30,
+    offleash: true,
+    covered: false,
+    verified: true,
+    verifiedAt: '2026-12-14',
+    transit: 'grab-both',
+    loop: true,
+    dogsAllowed: 'partial',
+    waypoints: ['palawan'],
+    water: [],
+    highlight: 'Sentosa 官方唯一明确可放绳的狗场，9am–9pm，围栏围起来的草地',
+    caution: '狗场无人看管，全程必须自己盯着；狗发情期或具攻击性的不能进；场内禁带零食和食物。烈性犬种（Mastiff、Rottweiler、German Shepherd 等）在公共场所必须牵绳戴口罩'
   },
   {
     id: 'r11',
-    title: 'Orchard 地下连廊 + 一小段',
+    title: '有盖步道 + 一小段（待实地确认）',
     mood: ['rain'],
-    summary: '下雨天的保底方案。连廊出来走一小段，随时能折返。',
+    summary: '下雨天的保底方案。沿组屋区有盖走廊走一段，随时能折返。',
     distanceKm: 1.8,
     walkMin: 28,
     shadePct: 95,
     offleash: false,
+    covered: true,
+    verified: false,
+    verifiedAt: null,
     transit: 'none',
     loop: true,
     dogsAllowed: 'partial',
-    waypoints: ['emerald', 'nassim'],
+    waypoints: ['tiongcorr'],
     water: [],
     highlight: '几乎全程有盖',
-    caution: '商场内部不能带狗，只能走连廊和户外'
+    caution: '有盖走廊的路线还没实地走过，哪几段允许带狗需要确认。商场内部不能带狗，只能走连廊和户外'
   }
 ];
 

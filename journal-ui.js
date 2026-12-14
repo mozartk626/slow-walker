@@ -124,6 +124,106 @@ function escapeHTML(s) {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+/* 把各种来源的日期统一成 <input type="date"> 能认的 YYYY-MM-DD */
+function toDateInput(v) {
+  if (!v) return '';
+  if (typeof v === 'string') {
+    const m = v.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    const d = new Date(v);
+    if (!isNaN(d.getTime())) return isoDate(d);
+    return '';
+  }
+  if (v instanceof Date && !isNaN(v.getTime())) return isoDate(v);
+  return '';
+}
+
+function isoDate(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/* 由生日算出「3 岁 5 个月」这样的显示文字 */
+function ageLabel(v) {
+  const iso = toDateInput(v);
+  if (!iso) return '填了生日，这里会算出年龄';
+  const b = new Date(iso + 'T00:00:00');
+  if (isNaN(b.getTime())) return '';
+  const now = new Date();
+  if (b > now) return '生日还没到呢';
+  let months = (now.getFullYear() - b.getFullYear()) * 12 + (now.getMonth() - b.getMonth());
+  if (now.getDate() < b.getDate()) months -= 1;
+  const y = Math.floor(months / 12);
+  const m = months % 12;
+  if (y <= 0) return `${m} 个月大`;
+  return m ? `${y} 岁 ${m} 个月` : `${y} 岁`;
+}
+
+/* 资料页里「家的位置」编辑器：搜地名 → 用户点选 → 存本地并刷新顶部 */
+function bindHomeEditor() {
+  const btn = $('[data-edit-home]');
+  const box = $('#p-home-search');
+  const q = $('#p-home-q');
+  const results = $('#p-home-results');
+  const labelEl = $('#p-home-label');
+  if (!btn || !box || !q || !results) return;
+
+  const setHome = (label, lat, lng) => {
+    try {
+      localStorage.setItem('walk:home', label);
+      localStorage.setItem('walk:home_lat', String(lat));
+      localStorage.setItem('walk:home_lng', String(lng));
+    } catch {}
+    if (labelEl) labelEl.textContent = label;
+    if (typeof applyHome === 'function') applyHome();
+    box.hidden = true;
+    q.value = '';
+    results.innerHTML = '';
+    if (typeof loadWeather === 'function') loadWeather();
+  };
+
+  btn.onclick = () => {
+    box.hidden = !box.hidden;
+    if (!box.hidden) { q.value = ''; results.innerHTML = ''; setTimeout(() => q.focus(), 60); }
+  };
+
+  let timer = null;
+  const search = async () => {
+    const text = (q.value || '').trim();
+    if (text.length < 2) { results.innerHTML = ''; return; }
+    results.innerHTML = `<p class="ob-home-tip">正在找…</p>`;
+    try {
+      const r = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=6&q=${encodeURIComponent(text)}`,
+        { headers: { 'Accept': 'application/json' } }
+      );
+      const list = await r.json();
+      if (!Array.isArray(list) || !list.length) {
+        results.innerHTML = `<p class="ob-home-tip">没找到，换个说法试试</p>`;
+        return;
+      }
+      results.innerHTML = list.map((it, i) => {
+        const main = (it.display_name || '').split(',').slice(0, 2).join(' · ');
+        const sub = (it.display_name || '').split(',').slice(2, 4).join(', ');
+        return `<button type="button" class="ob-home-result" data-i="${i}">
+          <b>${escapeHTML(main)}</b><span>${escapeHTML(sub)}</span></button>`;
+      }).join('');
+      $$('[data-i]', results).forEach(b => {
+        b.onclick = () => {
+          const it = list[Number(b.dataset.i)];
+          const main = (it.display_name || '').split(',').slice(0, 2).join(' · ');
+          setHome(main, Number(it.lat), Number(it.lon));
+        };
+      });
+    } catch {
+      results.innerHTML = `<p class="ob-home-tip">网络没通，稍后再试</p>`;
+    }
+  };
+  q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 420); });
+}
+
 /* ---------------- 个人页 ---------------- */
 function renderProfile() {
   const p = journal.profile || {};
@@ -193,7 +293,8 @@ function renderProfile() {
       </label>
       <label class="field">
         <span>生日</span>
-        <input id="p-dog-birth" type="date" value="${p.dog_birth || ''}">
+        <input id="p-dog-birth" type="date" value="${toDateInput(p.dog_birth || localStorage.getItem('walk:dog_birth'))}">
+        <small id="p-dog-age" style="display:block;margin-top:6px;font-size:12px;color:var(--ink-2)">${ageLabel(p.dog_birth || localStorage.getItem('walk:dog_birth'))}</small>
       </label>
     </div>
     <div class="field">
@@ -211,6 +312,24 @@ function renderProfile() {
     </label>
     <p class="auth-err" id="prof-err" role="alert"></p>
     <button class="btn primary full" data-save-profile>保存</button>
+  </div>
+
+  <div class="section">
+    <h3>家的位置</h3>
+    <p style="margin:0 0 10px;font-size:13px;color:var(--ink-2)">用来算路线离你多远、天气按哪个区报。随时可以改。</p>
+    <div class="ob-home-box">
+      <div class="ob-home-state">
+        <span class="ob-home-dot ok"></span>
+        <span id="p-home-label">${escapeHTML(localStorage.getItem('walk:home') || 'Jalan Mutiara')}</span>
+      </div>
+      <div class="ob-home-actions">
+        <button type="button" class="ob-home-change" data-edit-home>改一下位置</button>
+      </div>
+      <div class="ob-home-search" id="p-home-search" hidden>
+        <input id="p-home-q" type="search" placeholder="输入地名，例如 Tanglin / 东海岸" autocomplete="off">
+        <div class="ob-home-results" id="p-home-results"></div>
+      </div>
+    </div>
   </div>
 
   ${signedIn ? `
@@ -266,6 +385,17 @@ function bindProfile() {
     });
   }
 
+  // 选生日时实时显示年龄
+  const birthEl = $('#p-dog-birth');
+  const ageEl = $('#p-dog-age');
+  if (birthEl && ageEl) {
+    birthEl.oninput = () => { ageEl.textContent = ageLabel(birthEl.value); };
+    birthEl.onchange = () => { ageEl.textContent = ageLabel(birthEl.value); };
+  }
+
+  // 家的位置：自己改
+  bindHomeEditor();
+
   const saveBtn = $('[data-save-profile]');
   if (saveBtn) saveBtn.onclick = async () => {
     const err = $('#prof-err');
@@ -287,6 +417,7 @@ function bindProfile() {
         try {
           localStorage.setItem('walk:dog_name', patch.dog_name || '');
           localStorage.setItem('walk:dog_sex', patch.dog_sex);
+          localStorage.setItem('walk:dog_birth', patch.dog_birth || '');
           if (patch.dog_breed) localStorage.setItem('walk:dog_breed', patch.dog_breed);
           if (patch.dog_weight) localStorage.setItem('walk:dog_weight', String(patch.dog_weight));
           if (patch.bio) localStorage.setItem('walk:dog_bio', patch.bio);
@@ -296,7 +427,24 @@ function bindProfile() {
         render();
         return;
       }
-      await saveProfile(patch);
+      // 登录后写云端。如果线上表还没有某些列（比如 dog_birth），
+      // 自动去掉那一列重试一次，不让整次保存失败。
+      try {
+        await saveProfile(patch);
+      } catch (e1) {
+        const msg = String((e1 && e1.message) || '');
+        const missing = /dog_birth/i.test(msg) && /column|does not exist/i.test(msg);
+        if (!missing) throw e1;
+        const { dog_birth, ...rest } = patch;
+        await saveProfile(rest);
+        console.warn('dog_birth 列还不存在，本次只存了其它字段。跑一下 supabase-schema-v2.sql 就能补上。');
+      }
+      // 无论云端成不成，本机都留一份
+      try {
+        localStorage.setItem('walk:dog_birth', patch.dog_birth || '');
+        localStorage.setItem('walk:dog_name', patch.dog_name || '');
+        localStorage.setItem('walk:dog_sex', patch.dog_sex);
+      } catch {}
       saveBtn.textContent = '已保存';
       setTimeout(() => { saveBtn.textContent = '保存'; saveBtn.disabled = false; }, 1200);
       render();
@@ -459,10 +607,20 @@ function bindSpotDeletes() {
 function bindWalkDeletes() {
   $$('[data-del-walk]').forEach(b => b.onclick = async e => {
     e.stopPropagation();
+    e.preventDefault();
     if (!confirm('删掉这条记录？')) return;
+    const label = b.textContent;
+    b.disabled = true;
+    b.textContent = '删除中…';
     try {
       await deleteWalk(Number(b.dataset.delWalk));
+      try { await loadTrackList(); } catch (err) {}
       render();
-    } catch (err) { console.warn(err); }
+    } catch (err) {
+      const msg = String((err && err.message) || err);
+      b.disabled = false;
+      b.textContent = label;
+      alert(/未登录/.test(msg) ? '这条在云端，先登录才能删。' : ('删除失败：' + msg));
+    }
   });
 }

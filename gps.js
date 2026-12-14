@@ -24,7 +24,8 @@ const GPS = {
   syncing: false,
   error: null,
   routeId: null,
-  startedFromRoute: null
+  startedFromRoute: null,
+  title: null          // 结束时用户填的路线名
 };
 
 const GPS_MIN_ACCURACY = 50;     // 精度差于 50m 的点丢掉
@@ -87,7 +88,10 @@ async function gpsCheckPermission() {
     if (navigator.permissions) {
       const st = await navigator.permissions.query({ name: 'geolocation' });
       if (st.state === 'denied') {
-        return { ok: false, reason: '定位权限被拒绝了。到浏览器设置里给这个网站开定位，再回来。' };
+        return {
+          ok: false,
+          reason: '定位权限被关掉了，记不了轨迹。到 Safari 的「网站设置 → 位置」或手机「设置 → 隐私 → 定位服务」里给这个网站打开，再回来点一次。'
+        };
       }
     }
   } catch {}
@@ -134,6 +138,7 @@ async function gpsStart(routeId = null) {
   GPS.error = null;
   GPS.routeId = routeId || null;
   GPS.startedFromRoute = routeId || null;
+  GPS.title = null;
 
   await gpsRequestWakeLock();
 
@@ -178,11 +183,25 @@ function gpsOnPoint(pos) {
   };
 
   const prev = GPS.points[GPS.points.length - 1];
-  if (prev) {
-    const step = haversineM(prev, p);
-    if (step < GPS_MIN_STEP_M) return;   // 抖动，丢掉
-    GPS.distanceM += step;
+
+  // 第一个点无论如何都留下 —— 站着不动也要有起点，
+  // 否则整趟记录会因为没有点而被丢掉。
+  if (!prev) {
+    GPS.points.push(p);
+    GPS.error = null;
+    if (typeof gpsOnUpdate === 'function') gpsOnUpdate();
+    return;
   }
+
+  const step = haversineM(prev, p);
+  if (step < GPS_MIN_STEP_M) {
+    // 抖动：不增加点数，但把最新的精度/时间更新到最后一个点上，
+    // 这样「最后定位时间」是真实的。
+    prev.at = p.at;
+    if (p.accuracy != null) prev.accuracy = p.accuracy;
+    return;
+  }
+  GPS.distanceM += step;
 
   GPS.points.push(p);
   GPS.error = null;
@@ -220,9 +239,10 @@ async function gpsFlush() {
   }
 }
 
-async function gpsStop() {
+async function gpsStop(title = null) {
   if (!GPS.active) return null;
   GPS.active = false;
+  if (title) GPS.title = title;
 
   if (GPS.watchId != null) {
     navigator.geolocation.clearWatch(GPS.watchId);
@@ -231,7 +251,9 @@ async function gpsStop() {
   await gpsReleaseWakeLock();
 
   const endedAt = Date.now();
-  const minutes = Math.round((endedAt - GPS.startedAt) / 60000);
+  const seconds = Math.round((endedAt - GPS.startedAt) / 1000);
+  // 不足 1 分钟也记成 1 分钟，免得显示「0 分钟」像是没记上
+  const minutes = seconds < 60 ? (seconds > 0 ? 1 : 0) : Math.round(seconds / 60);
 
   // 补传剩余的点
   await gpsFlush();
@@ -251,9 +273,11 @@ async function gpsStop() {
     }
   }
 
-  // 无论有没有登录，都先在本机留一份完整轨迹 —— 关掉页面也不会丢
+  // 无论有没有登录，都先在本机留一份 —— 关掉页面也不会丢。
+  // 即使一个点都没拿到（室内 / 拒绝定位），也存一条 0 米记录，
+  // 让用户看得见自己按过「保存」，而不是静默消失。
   let localRec = null;
-  if (GPS.points.length && typeof TrackStore !== 'undefined') {
+  if (typeof TrackStore !== 'undefined' && GPS.startedAt) {
     try {
       localRec = await TrackStore.saveLocal({
         route_id: GPS.routeId,
@@ -262,6 +286,7 @@ async function gpsStop() {
         minutes,
         distance_m: Math.round(GPS.distanceM),
         point_count: GPS.points.length,
+        note: GPS.title || null,
         mood: typeof state !== 'undefined' ? state.mood : null,
         weather: (typeof state !== 'undefined' && state.weather)
           ? `${state.weather.forecast} · ${Math.round(state.weather.tempC)}°C`
@@ -277,12 +302,21 @@ async function gpsStop() {
   return {
     id: GPS.trackId,
     localId: localRec ? localRec.id : null,
+    uid: localRec ? localRec.id : null,
+    source: 'local',
     startedAt: new Date(GPS.startedAt).toISOString(),
+    started_at: new Date(GPS.startedAt).toISOString(),
     endedAt: new Date(endedAt).toISOString(),
+    ended_at: new Date(endedAt).toISOString(),
     minutes,
     distanceM: Math.round(GPS.distanceM),
+    distance_m: Math.round(GPS.distanceM),
+    pointCount: GPS.points.length,
+    point_count: GPS.points.length,
+    note: GPS.title || null,
     points: GPS.points.slice(),
     routeId: GPS.routeId,
+    route_id: GPS.routeId,
     track
   };
 }

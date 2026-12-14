@@ -94,6 +94,7 @@ async function loadProfile() {
         dog_sex: localStorage.getItem('walk:dog_sex') || 'other',
         dog_breed: localStorage.getItem('walk:dog_breed') || '',
         dog_weight: Number(localStorage.getItem('walk:dog_weight')) || null,
+        dog_birth: localStorage.getItem('walk:dog_birth') || null,
         bio: localStorage.getItem('walk:dog_bio') || ''
       };
     } catch {
@@ -108,12 +109,24 @@ async function loadProfile() {
     .maybeSingle();
   if (error) { console.warn('loadProfile', error.message); return; }
   journal.profile = data || null;
-  // 本地 also 保留一份，供未登录 / pronoun 使用
+  // 本机存过生日但云端还没有这一列时，用本地值补上
+  try {
+    const lb = localStorage.getItem('walk:dog_birth');
+    if (lb && journal.profile && !journal.profile.dog_birth) journal.profile.dog_birth = lb;
+  } catch {}
+  // 本地也保留一份，供未登录 / pronoun 使用
   if (journal.profile && journal.profile.dog_sex) {
     try { localStorage.setItem('walk:dog_sex', journal.profile.dog_sex); } catch {}
   }
   if (journal.profile && journal.profile.dog_name) {
     try { localStorage.setItem('walk:dog_name', journal.profile.dog_name); } catch {}
+  }
+  if (journal.profile && journal.profile.dog_birth) {
+    const b = journal.profile.dog_birth;
+    const iso = (b instanceof Date)
+      ? `${b.getFullYear()}-${String(b.getMonth() + 1).padStart(2, '0')}-${String(b.getDate()).padStart(2, '0')}`
+      : String(b).slice(0, 10);
+    try { localStorage.setItem('walk:dog_birth', iso); } catch {}
   }
 }
 
