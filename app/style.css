@@ -1077,6 +1077,16 @@ html, body {
   color: var(--brick); background: var(--warn-soft);
   padding: 3px 7px; border-radius: 999px;
 }
+.track-del {
+  appearance: none; border: 0; background: transparent;
+  flex: none; width: 30px; height: 30px; margin-right: -4px;
+  display: grid; place-items: center; cursor: pointer;
+  color: var(--ink-3); border-radius: 50%;
+  transition: color .15s, background .15s;
+}
+.track-del svg { width: 15px; height: 15px; }
+.track-del:hover { color: var(--danger); background: var(--danger-soft, rgba(190,60,60,.08)); }
+.track-del:disabled { opacity: .4; cursor: default; }
 .link-btn {
   appearance: none; border: 0; background: transparent;
   color: var(--brick); font: inherit; font-weight: 700;

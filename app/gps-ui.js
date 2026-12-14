@@ -500,12 +500,15 @@ async function openTrackSummary(res) {
           source: rec.source || (rec.id ? 'cloud' : 'local'),
           uid: rec.uid
         });
+        // 删完必须重新拉一次列表，否则界面上那张卡片还在
+        try { await loadTrackList(); } catch (e) { console.warn('loadTrackList', e && e.message); }
         closeSheet();
         render();
       } catch (e) {
         delBtn.disabled = false;
         delBtn.textContent = '删掉这一条';
-        alert(String((e && e.message) || e));
+        const msg = String((e && e.message) || e);
+        alert(/未登录/.test(msg) ? '这条在云端，先登录才能删。' : ('删除失败：' + msg));
       }
     };
   }

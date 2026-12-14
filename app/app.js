@@ -10,6 +10,7 @@ const ICONS = {
   run: '<circle cx="14" cy="5" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 9 8 12l1 4-3 4M12 9l4 2 1 4-3 2M9 16l4 1 1 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
   rain: '<path d="M7 15a4 4 0 0 1 .6-8 5 5 0 0 1 9.6 1.4A3.3 3.3 0 0 1 17 15H7Zm2 3-1 3m5-3-1 3m5-3-1 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
   back: '<path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   check: '<path d="M4 12.5l5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   nav: '<path d="M20 4 4 11l7 2 2 7 7-16Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
   car: '<path d="M4 16v-3l2-5h12l2 5v3M4 16h16M7 16v2m10-2v2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8" cy="13" r="1" fill="currentColor"/><circle cx="16" cy="13" r="1" fill="currentColor"/>',
@@ -436,6 +437,7 @@ function trackListHTML() {
           <p class="track-stats">${dist} · ${t.minutes || 0} 分钟${t.note ? ' · ' + escapeHTML(t.note) : ''}</p>
         </div>
         ${unsynced ? `<span class="track-badge">本机</span>` : ''}
+        <button class="track-del" data-del-track-uid="${escapeHTML(t.uid)}" aria-label="删除这条轨迹">${icon('x')}</button>
       </article>`;
   }).join('');
 
@@ -798,6 +800,25 @@ function render() {
     };
     c.onclick = open;
     c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+  });
+
+  // 轨迹卡片上的删除按钮：不用点进去也能删
+  $$('[data-del-track-uid]').forEach(b => b.onclick = async e => {
+    e.stopPropagation();
+    e.preventDefault();
+    const rec = trackList.find(t => String(t.uid) === b.dataset.delTrackUid);
+    if (!rec) return;
+    if (!confirm('删掉这条轨迹？删了就找不回来了。')) return;
+    b.disabled = true;
+    try {
+      await deleteTrack({ id: rec.id, localId: rec.localId, source: rec.source, uid: rec.uid });
+      await loadTrackList();
+      render();
+    } catch (err) {
+      b.disabled = false;
+      const msg = String((err && err.message) || err);
+      alert(/未登录/.test(msg) ? '这条在云端，先登录才能删。' : ('删除失败：' + msg));
+    }
   });
 
   // 把本机轨迹同步到云端

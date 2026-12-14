@@ -607,10 +607,20 @@ function bindSpotDeletes() {
 function bindWalkDeletes() {
   $$('[data-del-walk]').forEach(b => b.onclick = async e => {
     e.stopPropagation();
+    e.preventDefault();
     if (!confirm('删掉这条记录？')) return;
+    const label = b.textContent;
+    b.disabled = true;
+    b.textContent = '删除中…';
     try {
       await deleteWalk(Number(b.dataset.delWalk));
+      try { await loadTrackList(); } catch (err) {}
       render();
-    } catch (err) { console.warn(err); }
+    } catch (err) {
+      const msg = String((err && err.message) || err);
+      b.disabled = false;
+      b.textContent = label;
+      alert(/未登录/.test(msg) ? '这条在云端，先登录才能删。' : ('删除失败：' + msg));
+    }
   });
 }
