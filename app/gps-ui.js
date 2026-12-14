@@ -34,8 +34,7 @@ function loadGoogleMaps() {
 
 /* ---------------- 记录页 ---------------- */
 function openGpsRecord(routeId = null) {
-  if (!account.user) { openAuth(); return; }
-
+  // 不登录也能记 —— 轨迹先存在本机，登录后可以同步到云端。
   const sheet = $('#sheet');
   sheet.innerHTML = `
   <div class="gps-full" id="gps-full">
@@ -376,11 +375,12 @@ function gpsConfirmStop() {
     const title = $('#gps-title', overlay).value.trim();
 
     try {
-      const res = await gpsStop();
+      const res = await gpsStop(title);
       gpsStopTimer();
 
-      // 同时写一条 walks 记录，让「出门记录」流水里也能看到
-      if (res && res.minutes >= 1 && account.user) {
+      // 同时写一条 walks 记录，让「出门记录」流水里也能看到。
+      // 没登录也写本地，这样保存完一定能看见。
+      if (res && (res.minutes >= 1 || res.distanceM > 0)) {
         try {
           await addWalk({
             routeId: res.routeId || 'gps',
@@ -399,7 +399,7 @@ function gpsConfirmStop() {
       await loadTrackList().catch(() => {});
       render();
 
-      if (res) openTrackSummary(res);
+      if (res && (res.localId || res.id)) openTrackSummary(res);
     } catch (e) {
       btn.disabled = false;
       btn.textContent = '结束并保存';
@@ -415,7 +415,8 @@ async function openTrackSummary(res) {
   if (!sheet) return;
 
   const rec = res || {};
-  const isFresh = !!rec.localId && !rec.uid;     // 刚走完，还没进列表
+  // 刚走完：有本地记录但还没被列表接管（uid 存在时说明来自列表）
+  const isFresh = !!rec.localId && !rec.fromList;
   const pts = await (typeof TrackStore !== 'undefined'
     ? TrackStore.pointsOf({ ...rec, source: rec.source || (rec.id ? 'cloud' : 'local'), id: rec.id })
     : Promise.resolve(rec.points || [])

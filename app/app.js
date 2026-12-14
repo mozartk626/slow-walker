@@ -736,7 +736,7 @@ function render() {
   $$('[data-track-uid]').forEach(c => {
     const open = () => {
       const rec = trackList.find(t => String(t.uid) === c.dataset.trackUid);
-      if (rec) openTrackSummary(rec);
+      if (rec) openTrackSummary({ ...rec, fromList: true });
     };
     c.onclick = open;
     c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
