@@ -135,23 +135,30 @@ function renderWeather() {
   const w = state.weather;
 
   if (state.wxState === 'loading') {
-    el.innerHTML = `<span class="wx-dot"></span><span>正在取 NEA 天气…</span>`;
+    el.innerHTML = `<span class="wx-dot"></span><span class="wx-line">正在取 NEA 天气…</span>`;
     return;
   }
   if (state.wxState === 'error' || !w) {
-    el.innerHTML = `<span class="wx-dot warn"></span><span>拿不到实时天气，路线仍按气候平均排序</span>`;
+    el.innerHTML = `<span class="wx-dot warn"></span><span class="wx-line">拿不到实时天气，路线仍按气候平均排序</span>`;
     return;
   }
 
   const pawDanger = w.pavementC > 52;
   const dot = pawDanger ? 'bad' : w.rainRisk > 0.5 ? 'warn' : 'ok';
-  const pawTxt = pawDanger ? `路面约 <b>${Math.round(w.pavementC)}°</b>，烫脚` : `路面约 <b>${Math.round(w.pavementC)}°</b>`;
   const pronoun = (journal.profile && journal.profile.dog_sex === 'female') ? '她' : (journal.profile && journal.profile.dog_sex === 'male') ? '他' : localDogPronoun();
+  const pawTxt = pawDanger ? `路面 ${Math.round(w.pavementC)}° 烫脚` : `路面 ${Math.round(w.pavementC)}°`;
   const hotNote = pawDanger ? ` · ${pronoun}的脚垫会不舒服` : '';
+
   el.innerHTML = `
     <span class="wx-dot ${dot}"></span>
-    <span><b>${w.area}</b> · ${w.forecast} · ${pawTxt}${hotNote}</span>
-    <span class="wx-more">${w.airC ? Math.round(w.airC) + '°C · ' : ''}UV ${w.uv}</span>`;
+    <span class="wx-body">
+      <span class="wx-line"><b>${w.area}</b><i>·</i>${w.forecast}</span>
+      <span class="wx-sub">${pawTxt}${hotNote}</span>
+    </span>
+    <span class="wx-temp">
+      <b>${w.airC ? Math.round(w.airC) + '°' : '—'}</b>
+      <small>UV ${w.uv}</small>
+    </span>`;
 }
 
 /* ---------------- scoring ---------------- */
@@ -211,24 +218,33 @@ function routeCard(r, i) {
   }[r.transit];
 
   const shadeCol = r.shadePct;
-  const metrics = [
-    `<span class="metric"><b>${r.walkMin}</b> 分钟</span>`,
-    `<span class="metric"><b>${r.distanceKm}</b> km</span>`,
-    `<span class="metric">${transitLabel}</span>`
+
+  // 卡片左侧的视觉锚点：阴凉越高越绿，越晒越暖
+  const tone = shadeCol >= 80 ? 'green' : shadeCol >= 60 ? 'mixed' : 'sun';
+  const thumbIcon = r.offleash ? 'run' : (r.water.length ? 'drop' : 'leaf');
+
+  const pills = [
+    `<span class="pill"><b>${r.walkMin}</b> 分钟</span>`,
+    `<span class="pill"><b>${r.distanceKm}</b> km</span>`,
+    `<span class="pill">${transitLabel}</span>`
   ];
-  if (r.offleash) metrics.push(`<span class="metric hl">可放绳</span>`);
-  if (r.water.length) metrics.push(`<span class="metric hl">${icon('drop')}水碗 ${r.water.length}</span>`);
+  if (r.offleash) pills.push(`<span class="pill hot">可放绳</span>`);
+  if (r.water.length) pills.push(`<span class="pill cool">${icon('drop')}水碗 ${r.water.length}</span>`);
 
   return `
-  <article class="card ${visited ? 'visited' : ''}" data-route="${r.id}" tabindex="0" role="button">
-    <div class="card-top">
-      <h4>${r.title}</h4>
+  <article class="rcard ${visited ? 'visited' : ''}" data-route="${r.id}" tabindex="0" role="button">
+    <div class="rcard-thumb tone-${tone}">
+      <span class="rcard-icon">${icon(thumbIcon)}</span>
+      <span class="rcard-shade">${shadeCol}%</span>
     </div>
-    <p class="sum">${r.summary}</p>
-    <div class="metrics">${metrics.join('')}</div>
-    <div class="shadebar">
-      <div class="shadebar-track"><i class="s" style="width:${shadeCol}%"></i><i class="o" style="width:${100 - shadeCol}%"></i></div>
-      <span>阴凉 ${shadeCol}%</span>
+    <div class="rcard-body">
+      <h4>${r.title}${visited ? `<span class="rcard-check">${icon('check')}</span>` : ''}</h4>
+      <p class="rcard-sum">${r.summary}</p>
+      <div class="rcard-pills">${pills.join('')}</div>
+      <div class="shadebar">
+        <div class="shadebar-track"><i class="s" style="width:${shadeCol}%"></i><i class="o" style="width:${100 - shadeCol}%"></i></div>
+        <span>阴凉 ${shadeCol}%</span>
+      </div>
     </div>
   </article>`;
 }
@@ -284,6 +300,16 @@ function renderToday() {
     ? `<h3>今天想：${moodName}</h3><em>${list.length} 条</em>`
     : `<h3>今天想干嘛</h3><em>先选一个</em>`;
 
+  const filterDefs = [
+    ['shade', '阴凉 > 70%'],
+    ['offleash', '能放绳'],
+    ['water', '有水碗'],
+    ['short', '40 分钟内'],
+    ['nowalk', '全程走'],
+    ['new', '没去过']
+  ];
+  const activeFilters = state.filters.size;
+
   return `
   <div class="hero">
     <img src="art/hero.png" alt="" style="object-position: 70% center">
@@ -312,20 +338,22 @@ function renderToday() {
     </div>
   </div>
 
-  <div class="routes">
-    <div class="routes-head">${head}</div>
-    ${list.length ? list.map(routeCard).join('') : `<div class="empty">这个组合下没有路线。<br>去掉一两个条件试试。</div>`}
+  <div class="filter-block">
+    <div class="filter-head">
+      <h2>再筛一下</h2>
+      ${activeFilters ? `<button class="filter-clear" data-filter-clear>清掉 ${activeFilters} 个</button>` : ''}
+    </div>
+    <div class="filters">
+      <button class="chip chip-all" data-filter-all aria-pressed="${activeFilters === 0}">全部</button>
+      ${filterDefs.map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${state.filters.has(k)}">${l}</button>`).join('')}
+    </div>
   </div>
 
-  <div class="filters">
-    ${[
-      ['shade', '阴凉 > 70%'],
-      ['offleash', '能放绳'],
-      ['water', '有水碗'],
-      ['short', '40 分钟内'],
-      ['nowalk', '全程走'],
-      ['new', '没去过']
-    ].map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${state.filters.has(k)}">${l}</button>`).join('')}
+  <div class="routes">
+    <div class="routes-head">${head}</div>
+    ${list.length
+      ? list.map(routeCard).join('')
+      : `<div class="empty">这个组合下没有路线。<br>去掉一两个条件试试。</div>`}
   </div>
 
   <p class="footnote">
@@ -355,8 +383,8 @@ function renderCollection() {
     <img src="art/path.png" alt="" style="object-position:55% center">
   </div>
   <div class="section" style="padding-top:18px">
-    <h2 style="margin:0;font-family:var(--serif);font-size:26px;font-weight:400;letter-spacing:-.01em">${dogName}走过的地方</h2>
-    <p style="margin:6px 0 0;font-size:13px;color:var(--ink-2)">每走完一条，这块地图就多一点。</p>
+    <h2 class="page-title">${dogName}走过的地方</h2>
+    <p class="page-sub">每走完一条，这块地图就多一点。</p>
     ${accountStripHTML()}
   </div>
 
@@ -367,31 +395,27 @@ function renderCollection() {
     <div class="stat"><p class="k">放绳次数</p><p class="v">${offleash}<small>处</small></p></div>
   </div>
 
-  <div class="section">
-    <h3>点亮的地图</h3>
-  </div>
+  <div class="section"><h3>点亮的地图</h3></div>
   ${mapSVG()}
 
-  <div class="section">
-    <h3>徽章</h3>
-  </div>
+  <div class="section"><h3>徽章</h3></div>
   <div class="badge-grid">
     ${badges.map(b => `<div class="badge ${b.on ? 'on' : ''}"><p class="b-name">${b.name}</p><p class="b-desc">${b.desc}</p></div>`).join('')}
   </div>
 
-  <div class="section">
-    <h3>已走过</h3>
-  </div>
-  <div class="routes" style="padding:0 20px">
-    ${ROUTES.filter(r => state.visited.has(r.id)).map(r => `
-      <article class="card visited" data-route="${r.id}" tabindex="0" role="button">
-        <h4 style="font-size:14.5px">${r.title}</h4>
-        <div class="metrics" style="margin-top:8px">
-          <span class="metric"><b>${r.walkMin}</b> 分钟</span>
-          <span class="metric"><b>${r.distanceKm}</b> km</span>
-          ${r.offleash ? '<span class="metric hl">可放绳</span>' : ''}
-        </div>
-      </article>`).join('') || `<div class="empty">还没有。去 Today 挑一条走。</div>`}
+  <div class="block">
+    <div class="block-head">
+      <h3>已走过 <span class="h-count">${total}</span></h3>
+    </div>
+    <div class="routes block-body">
+      ${ROUTES.filter(r => state.visited.has(r.id)).map(r => `
+        <article class="visited-row" data-route="${r.id}" tabindex="0" role="button">
+          <span class="visited-dot"></span>
+          <span class="visited-name">${r.title}</span>
+          <span class="visited-meta">${r.walkMin} 分钟 · ${r.distanceKm} km</span>
+        </article>`).join('')
+        || `<div class="empty-soft">你们还没一起走过这一带。去 Today 挑一条出发吧。</div>`}
+    </div>
   </div>
 
   ${trackListHTML()}
@@ -404,22 +428,21 @@ function trackListHTML() {
   const list = (typeof trackList !== 'undefined' && trackList) ? trackList : [];
   const pending = (typeof localPendingCount !== 'undefined') ? localPendingCount : 0;
 
-  const head = `<div class="section">
+  const head = `<div class="block-head">
     <h3>轨迹 <span class="h-count">${list.length}</span></h3>
+    ${pending > 0 ? `<span class="block-tag">${pending} 条在本机</span>` : ''}
   </div>`;
 
   if (!list.length) {
-    return `${head}
-    <div class="section" style="padding-top:0">
-      <div class="empty">还没有轨迹。点首页的「开始记录」，边走边记。</div>
+    return `<div class="block soft">
+      ${head}
+      <div class="block-body"><div class="empty-soft">还没有单独记过的路线。下次出门点首页的「开始记录」，走完就有一条了。</div></div>
     </div>`;
   }
 
   const syncBanner = (pending > 0 && account.user)
-    ? `<div class="section" style="padding-top:0">
-        <div class="note-box info">${icon('info')}<span>有 ${pending} 条还在本机。${''}
-        <button class="link-btn" data-sync-tracks>同步到云端</button></span></div>
-      </div>`
+    ? `<div class="note-box info" style="margin:0 0 10px">${icon('info')}<span>有 ${pending} 条还在本机。
+        <button class="link-btn" data-sync-tracks>同步到云端</button></span></div>`
     : '';
 
   const cards = list.map(t => {
@@ -441,7 +464,10 @@ function trackListHTML() {
       </article>`;
   }).join('');
 
-  return `${head}${syncBanner}<div class="track-list">${cards}</div>`;
+  return `<div class="block">
+    ${head}
+    <div class="block-body">${syncBanner}<div class="track-list">${cards}</div></div>
+  </div>`;
 }
 
 /* 遛狗日志：像 running log 一样的按天流水 */
@@ -450,28 +476,28 @@ function walkLogHTML() {
   const ws = journal.walks || [];
 
   if (!account.user) {
-    return `
-    <div class="section">
-      <h3>出门记录</h3>
-      <div class="note-box info">${icon('info')}<span>登录后，每次出门都能记一笔，
-      路线、时长、心情、随手记都会存下来，换手机也在。</span></div>
+    return `<div class="block">
+      <div class="block-head"><h3>出门记录</h3></div>
+      <div class="block-body">
+        <div class="empty-soft">登录后，每次出门都能记一笔 —— 路线、时长、心情、随手记都会存下来，换手机也在。</div>
+      </div>
     </div>`;
   }
 
   if (!ws.length) {
-    return `
-    <div class="section">
-      <h3>出门记录</h3>
-      <div class="empty">还没有记录。打开任意一条路线，点「记一笔」。</div>
+    return `<div class="block">
+      <div class="block-head"><h3>出门记录</h3></div>
+      <div class="block-body">
+        <div class="empty-soft">还没有记过。打开任意一条路线，点「记一笔」就好。</div>
+      </div>
     </div>`;
   }
 
-  return `
-  <div class="section">
-    <h3>出门记录 <span class="h-count">${ws.length}</span></h3>
-  </div>
-  <div class="walk-list">
-    ${ws.map(walkCardHTML).join('')}
+  return `<div class="block">
+    <div class="block-head"><h3>出门记录 <span class="h-count">${ws.length}</span></h3></div>
+    <div class="block-body">
+      <div class="walk-list">${ws.map(walkCardHTML).join('')}</div>
+    </div>
   </div>`;
 }
 
@@ -653,18 +679,22 @@ function openRoute(id, opts = {}) {
       </div>
     </div>
 
-    <div class="actions">
-      <button class="btn primary" data-nav>${icon('nav')}开始导航</button>
-      <button class="btn grab" data-grab>${icon('car')}叫车 <small>回程</small></button>
-    </div>
-
-    <div class="actions" style="margin-top:-4px">
-      <button class="btn soft" data-gps-here>${icon('route')}GPS 记录这条</button>
-      <button class="btn soft" data-log-walk>${icon('check')}手动记一笔</button>
-    </div>
-
-    <div class="actions" style="margin-top:-4px">
-      <button class="btn soft" data-add-spot>${icon('map')}标记地点</button>
+    <div class="detail-cta">
+      <button class="cta-main" data-nav>
+        ${icon('nav')}
+        <span>
+          <b>开始导航</b>
+          <small>Google Maps · 步行 ${r.walkMin} 分钟</small>
+        </span>
+      </button>
+      <div class="cta-row">
+        <button class="cta-mini" data-gps-here>${icon('route')}<span>记录这条</span></button>
+        <button class="cta-mini" data-log-walk>${icon('check')}<span>记一笔</span></button>
+        <button class="cta-mini" data-add-spot>${icon('map')}<span>标记地点</span></button>
+        ${(r.transit === 'grab-home' || r.transit === 'grab-both')
+          ? `<button class="cta-mini" data-grab>${icon('car')}<span>叫车</span></button>`
+          : ''}
+      </div>
     </div>
 
     ${journal.spots.length ? `
@@ -768,6 +798,10 @@ function render() {
     state.filters.has(k) ? state.filters.delete(k) : state.filters.add(k);
     render();
   });
+  const filterAll = $('[data-filter-all]');
+  if (filterAll) filterAll.onclick = () => { state.filters.clear(); render(); };
+  const filterClear = $('[data-filter-clear]');
+  if (filterClear) filterClear.onclick = () => { state.filters.clear(); render(); };
   $$('[data-route]').forEach(c => {
     c.onclick = () => openRoute(c.dataset.route);
     c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRoute(c.dataset.route); } };
@@ -874,6 +908,23 @@ if (typeof locateHere === 'function') {
   }, 600);
 }
 setInterval(loadWeather, 5 * 60 * 1000);
+
+// 往下滚时把顶栏收紧一点，把空间让给内容
+(() => {
+  const bar = $('.topbar');
+  if (!bar) return;
+  let ticking = false;
+  const apply = () => {
+    bar.classList.toggle('compact', window.scrollY > 56);
+    ticking = false;
+  };
+  window.addEventListener('scroll', () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(apply);
+  }, { passive: true });
+  apply();
+})();
 
 // Account button in topbar
 const topbarAccount = $('#topbar-account');

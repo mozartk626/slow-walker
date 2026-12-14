@@ -61,7 +61,18 @@ html, body {
   font-size: 15px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
+
+/* ---------- 字体层级：只有三级 ----------
+   大标题 26px serif / 卡片标题 15.5px / 正文 13–14px / 辅助 11–12px
+   ------------------------------------------------ */
+h1, h2, h3, h4, h5, h6, p { margin-top: 0; }
+h1 { font-size: 26px; line-height: 1.2; letter-spacing: -.02em; font-weight: 700; }
+h2 { font-size: 20px; line-height: 1.3; letter-spacing: -.015em; font-weight: 700; }
+h3 { font-size: 12px; line-height: 1.4; letter-spacing: .08em; font-weight: 700; text-transform: uppercase; }
+h4 { font-size: 15.5px; line-height: 1.35; letter-spacing: -.01em; font-weight: 700; }
+small { font-size: 11.5px; }
 
 .shell {
   max-width: 460px;
@@ -86,7 +97,16 @@ html, body {
   -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line);
   padding: 14px 20px 12px;
+  transition: padding .22s ease;
 }
+/* 往下滚时收紧，把空间让给内容 */
+.topbar.compact { padding: 8px 20px 8px; }
+.topbar.compact .brand-mark { width: 24px; height: 24px; }
+.topbar.compact .brand-mark svg { width: 15px; height: 15px; }
+.topbar.compact .brand { font-size: 14px; }
+.topbar.compact .wx { margin-top: 6px; padding: 7px 10px; }
+.topbar.compact .wx-sub { display: none; }
+.topbar.compact .wx-temp b { font-size: 15px; }
 .topbar-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .brand {
   display: inline-flex; align-items: center; gap: 8px;
@@ -129,18 +149,34 @@ html, body {
   align-items: center;
   gap: 10px;
   margin-top: 10px;
-  padding: 9px 12px;
-  border-radius: 11px;
+  padding: 10px 12px;
+  border-radius: 12px;
   background: var(--surface);
   border: 1px solid var(--line);
   font-size: 13px;
   color: var(--ink-2);
 }
-.wx b { color: var(--ink); font-weight: 500; }
-.wx-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--ink-3); }
+.wx b { color: var(--ink); font-weight: 600; }
+.wx-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--ink-3); align-self: flex-start; margin-top: 6px; }
 .wx-dot.ok { background: var(--shade); }
 .wx-dot.warn { background: var(--warn); }
 .wx-dot.bad { background: var(--danger); }
+.wx-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.wx-line {
+  display: block; font-size: 13px; color: var(--ink-2); line-height: 1.4;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.wx-line i { font-style: normal; color: var(--ink-3); margin: 0 5px; }
+.wx-sub {
+  display: block; font-size: 11.5px; color: var(--ink-3); line-height: 1.4;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.wx-temp {
+  flex: none; display: flex; flex-direction: column; align-items: flex-end;
+  line-height: 1.2;
+}
+.wx-temp b { font-size: 17px; font-weight: 700; color: var(--ink); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.wx-temp small { font-size: 10.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .wx-more { margin-left: auto; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
 
 /* ---------- mood picker ---------- */
@@ -148,11 +184,12 @@ html, body {
   padding: 20px 20px 4px;
 }
 .moods h2 {
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 700;
   color: var(--ink-3);
   margin: 0 0 10px;
-  letter-spacing: 0.02em;
+  letter-spacing: .08em;
+  text-transform: uppercase;
 }
 .mood-grid {
   display: grid;
@@ -187,45 +224,126 @@ html, body {
 .mood svg { width: 15px; height: 15px; flex: none; }
 
 /* ---------- filter row ---------- */
+.filter-block { padding: 18px 0 0; }
+.filter-head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  padding: 0 20px 8px;
+}
+.filter-head h2 {
+  font-size: 12px; font-weight: 700; color: var(--ink-3);
+  margin: 0; letter-spacing: .08em; text-transform: uppercase;
+}
+.filter-clear {
+  appearance: none; border: 0; background: transparent;
+  font: inherit; font-size: 11.5px; font-weight: 600;
+  color: var(--brick); cursor: pointer; padding: 0;
+}
 .filters {
   display: flex;
-  gap: 8px;
-  padding: 14px 20px 6px;
+  gap: 7px;
+  padding: 0 20px 4px;
   overflow-x: auto;
   scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
 .filters::-webkit-scrollbar { display: none; }
 .chip {
   appearance: none;
   border: 1px solid var(--line);
-  background: transparent;
+  background: var(--surface);
   color: var(--ink-2);
   font-family: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
+  font-weight: 500;
   padding: 7px 13px;
   border-radius: 999px;
   white-space: nowrap;
   cursor: pointer;
-  transition: .15s;
+  transition: background .15s, color .15s, border-color .15s, transform .1s;
 }
+.chip:active { transform: scale(.96); }
 .chip[aria-pressed="true"] {
   background: var(--brick);
   color: #fff;
   border-color: var(--brick);
+  font-weight: 600;
 }
+.chip-all { font-weight: 600; }
+.chip-all[aria-pressed="false"] { color: var(--ink-3); }
 
 /* ---------- route cards ---------- */
-.hero { margin: 18px 20px 0; border-radius: var(--radius-lg); overflow: hidden;
-  border: 1px solid var(--line); background: var(--surface-2); aspect-ratio: 16 / 10; }
+.hero { margin: 16px 20px 0; border-radius: var(--radius-lg); overflow: hidden;
+  border: 1px solid var(--line); background: var(--surface-2);
+  height: 34vh; min-height: 190px; max-height: 250px; }
 .hero img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.routes { padding: 12px 20px 0; display: flex; flex-direction: column; gap: 11px; }
+.routes { padding: 14px 20px 0; display: flex; flex-direction: column; gap: 12px; }
 .routes-head {
   display: flex; align-items: baseline; justify-content: space-between;
-  padding: 4px 0 2px;
+  padding: 2px 0 0;
 }
-.routes-head h3 { font-size: 13px; font-weight: 500; color: var(--ink-3); margin: 0; letter-spacing: .02em; }
+.routes-head h3 { font-size: 12px; font-weight: 700; color: var(--ink-3); margin: 0; letter-spacing: .08em; text-transform: uppercase; }
 .routes-head em { font-style: normal; font-size: 12px; color: var(--ink-3); }
 
+/* 路线卡片：左边一块色块当视觉锚点，右边信息 */
+.rcard {
+  display: flex; gap: 13px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 13px;
+  cursor: pointer;
+  transition: border-color .15s, transform .12s, box-shadow .15s;
+  position: relative;
+}
+.rcard:active { transform: scale(.988); }
+.rcard:hover, .rcard:focus-visible { border-color: color-mix(in srgb, var(--brick) 45%, var(--line)); box-shadow: 0 4px 14px rgba(58,45,38,.05); }
+.rcard.visited { border-color: color-mix(in srgb, var(--brick) 22%, var(--line)); }
+
+.rcard-thumb {
+  flex: none; width: 54px; align-self: stretch;
+  border-radius: 12px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  position: relative; overflow: hidden;
+}
+.rcard-thumb.tone-green { background: color-mix(in srgb, var(--accent) 20%, var(--surface-2)); color: color-mix(in srgb, var(--accent) 78%, var(--ink)); }
+.rcard-thumb.tone-mixed { background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); color: color-mix(in srgb, var(--accent) 62%, var(--brick)); }
+.rcard-thumb.tone-sun { background: color-mix(in srgb, var(--tangerine) 22%, var(--surface-2)); color: color-mix(in srgb, var(--tangerine) 70%, var(--brick)); }
+.rcard-icon svg { width: 20px; height: 20px; display: block; }
+.rcard-shade {
+  font-size: 10px; font-weight: 800; letter-spacing: .02em;
+  opacity: .85; font-variant-numeric: tabular-nums;
+}
+
+.rcard-body { flex: 1; min-width: 0; }
+.rcard h4 {
+  margin: 0; font-size: 15.5px; font-weight: 700; letter-spacing: -.01em; line-height: 1.32;
+  display: flex; align-items: center; gap: 6px;
+}
+.rcard-check {
+  flex: none; width: 16px; height: 16px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--brick); color: #fff;
+}
+.rcard-check svg { width: 10px; height: 10px; }
+.rcard-sum {
+  font-size: 12.5px; color: var(--ink-2); margin: 5px 0 0; line-height: 1.5;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.rcard-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+.pill {
+  font-size: 11px; font-weight: 600;
+  color: var(--ink-2); background: var(--surface-2);
+  border-radius: 6px; padding: 3px 7px;
+  display: inline-flex; align-items: center; gap: 4px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.pill b { color: var(--ink); font-weight: 700; }
+.pill svg { width: 11px; height: 11px; }
+.pill.hot { background: var(--warn-soft); color: var(--brick); }
+.pill.cool { background: var(--accent-soft); color: color-mix(in srgb, var(--accent) 80%, var(--ink)); }
+.rcard .shadebar { margin-top: 9px; }
+
+/* 兼容旧的 .card 用法（其他页面还在用） */
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -275,7 +393,7 @@ html, body {
 .shadebar-track i { display: block; height: 100%; }
 .shadebar-track i.s { background: var(--shade); }
 .shadebar-track i.o { background: var(--sun); opacity: .45; }
-.shadebar span { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.shadebar span { font-size: 10.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* ---------- sheet / detail ---------- */
 .sheet {
@@ -317,8 +435,70 @@ html, body {
 
 .section { padding: 20px 20px 0; }
 .section h3 {
-  font-size: 12px; font-weight: 500; color: var(--ink-3); margin: 0 0 10px;
-  letter-spacing: .04em; text-transform: uppercase;
+  font-size: 12px; font-weight: 700; color: var(--ink-3); margin: 0 0 10px;
+  letter-spacing: .08em; text-transform: uppercase;
+}
+.h-count {
+  font-size: 10.5px; font-weight: 700;
+  background: var(--surface-2); color: var(--ink-3);
+  border-radius: 999px; padding: 1px 7px; margin-left: 4px;
+  letter-spacing: 0; vertical-align: 1px;
+}
+
+/* 页面大标题（足迹 / 我们） */
+.page-title {
+  margin: 0; font-family: var(--serif); font-size: 26px; font-weight: 400;
+  letter-spacing: -.01em; line-height: 1.2;
+}
+.page-sub { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); }
+
+/* 区块：带浅底色的容器，把不同性质的内容分开 */
+.block {
+  margin: 22px 20px 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.block.soft { background: color-mix(in srgb, var(--surface-2) 42%, var(--bg)); }
+.block-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 14px 16px 0;
+}
+.block-head h3 {
+  font-size: 12px; font-weight: 700; color: var(--ink-3);
+  margin: 0; letter-spacing: .08em; text-transform: uppercase;
+}
+.block-tag {
+  font-size: 10.5px; font-weight: 700; color: var(--brick);
+  background: var(--warn-soft); border-radius: 999px; padding: 2px 8px;
+}
+.block-body { padding: 12px 16px 16px; }
+.block-body > .routes { padding: 0; }
+
+/* 「已走过」的一行 */
+.visited-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  transition: opacity .15s;
+}
+.visited-row:last-child { border-bottom: 0; padding-bottom: 2px; }
+.visited-row:first-child { padding-top: 2px; }
+.visited-row:active { opacity: .6; }
+.visited-dot {
+  flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--brick);
+}
+.visited-name {
+  flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.visited-meta { flex: none; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+/* 温柔一点的空状态 */
+.empty-soft {
+  padding: 6px 2px 2px; font-size: 13px; color: var(--ink-3); line-height: 1.6;
 }
 
 .timeline { position: relative; padding-left: 22px; }
@@ -355,6 +535,45 @@ html, body {
 .note-box b { font-weight: 550; }
 
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; padding: 20px 20px 0; }
+
+/* 路线详情：一个主按钮 + 一行小按钮 */
+.detail-cta { padding: 20px 20px 0; }
+.cta-main {
+  width: 100%; appearance: none; border: 0;
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 16px; border-radius: 14px;
+  background: linear-gradient(135deg, var(--brick) 0%, var(--tangerine) 100%);
+  color: #fff; font-family: inherit; text-align: left;
+  cursor: pointer;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--brick) 24%, transparent);
+  transition: transform .12s, box-shadow .12s;
+}
+.cta-main:active { transform: scale(.985); box-shadow: 0 2px 8px color-mix(in srgb, var(--brick) 20%, transparent); }
+.cta-main > svg {
+  width: 20px; height: 20px; flex: none;
+  padding: 8px; box-sizing: content-box;
+  background: rgba(255,255,255,.2); border-radius: 10px;
+}
+.cta-main span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cta-main b { font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+.cta-main small { font-size: 11.5px; opacity: .82; }
+.cta-row { display: flex; gap: 8px; margin-top: 9px; }
+.cta-mini {
+  flex: 1; appearance: none;
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 10px 4px; border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--line);
+  color: var(--ink-2); font-family: inherit; font-size: 11px; font-weight: 600;
+  cursor: pointer; transition: border-color .15s, color .15s, background .15s;
+}
+.cta-mini svg { width: 17px; height: 17px; }
+.cta-mini:hover, .cta-mini:focus-visible { border-color: var(--brick); color: var(--brick); }
+.cta-mini:active { background: var(--surface-2); }
+@media (prefers-color-scheme: dark) {
+  .cta-main { color: #3A2D26; }
+  .cta-main > svg { background: rgba(0,0,0,.14); }
+}
+
 .btn {
   appearance: none; font-family: inherit; font-size: 14px; font-weight: 500;
   border-radius: 11px; padding: 13px 16px; cursor: pointer; border: 1px solid var(--line);
@@ -419,11 +638,26 @@ html, body {
   font-family: inherit; font-size: 10.5px; font-weight: 700;
   letter-spacing: .04em; color: var(--ink-3);
   display: flex; flex-direction: column; align-items: center; gap: 3px;
-  cursor: pointer; padding: 4px 0;
+  cursor: pointer; padding: 4px 0 2px; position: relative;
+  transition: color .18s;
 }
-.tab svg { width: 20px; height: 20px; }
+.tab-icon {
+  display: grid; place-items: center;
+  width: 34px; height: 26px; border-radius: 999px;
+  transition: background .18s, transform .18s;
+}
+.tab svg { width: 20px; height: 20px; transition: transform .18s; }
+.tab-label { transition: color .18s; }
+.tab-dot {
+  width: 4px; height: 4px; border-radius: 50%;
+  background: transparent; transition: background .18s, transform .18s;
+  transform: scale(.6);
+}
 .tab[aria-current="page"] { color: var(--brick); }
 .tab[aria-current="page"] svg { stroke-width: 2; color: var(--brick); }
+.tab[aria-current="page"] .tab-icon { background: var(--warn-soft); }
+.tab[aria-current="page"] .tab-dot { background: var(--brick); transform: scale(1); }
+.tab:active .tab-icon { transform: scale(.92); }
 
 .empty { padding: 40px 24px; text-align: center; color: var(--ink-3); font-size: 13.5px; line-height: 1.6; }
 
@@ -473,12 +707,15 @@ html, body {
 .acct-dot.warn { background: var(--warn); }
 
 .auth-form { padding: 4px 20px 0; }
-.field { display: block; margin-bottom: 14px; }
+.field { display: block; margin-bottom: 14px; position: relative; }
 .field > span {
-  display: block; font-size: 12px; font-weight: 600;
-  color: var(--ink-2); margin-bottom: 6px; letter-spacing: .01em;
+  display: block; font-size: 11px; font-weight: 700;
+  color: var(--ink-3); margin-bottom: 5px; letter-spacing: .06em;
+  text-transform: uppercase;
 }
-.field input {
+.field input,
+.field textarea,
+.field select {
   width: 100%;
   padding: 12px 13px;
   font: inherit;
@@ -486,13 +723,18 @@ html, body {
   color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 12px;
   outline: none;
-  transition: border-color .15s, box-shadow .15s;
+  transition: border-color .15s, box-shadow .15s, background .15s;
 }
-  .field input:focus {
+.field input::placeholder,
+.field textarea::placeholder { color: var(--ink-3); opacity: .7; }
+.field input:focus,
+.field textarea:focus,
+.field select:focus {
   border-color: var(--brick);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brick) 14%, transparent);
+  background: var(--surface);
+  box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--brick) 13%, transparent);
 }
 .field input:disabled { opacity: .5; cursor: not-allowed; }
 .field-hint { display: block; margin: 6px 0 0; font-size: 11.5px; color: var(--ink-3); line-height: 1.5; }
@@ -806,12 +1048,12 @@ html, body {
    ========================================================= */
 
 /* ---------- Today 页的入口按钮 ---------- */
-.start-walk-wrap { padding: 16px 20px 0; }
+.start-walk-wrap { padding: 18px 20px 0; }
 
 /* 「你现在在哪」提示条 */
 .here-strip {
   display: flex; align-items: flex-start; gap: 9px; flex-wrap: wrap;
-  margin-top: 10px; padding: 10px 12px;
+  margin-top: 12px; padding: 10px 12px;
   background: var(--surface); border: 1px solid var(--line);
   border-radius: 14px;
   font-size: 12.5px; line-height: 1.5; color: var(--ink-2);
