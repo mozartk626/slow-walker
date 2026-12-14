@@ -3,11 +3,12 @@
    不依赖登录：资料先存本地，登录后随 profile 同步。
 
    流程：
-     欢迎 → 家在哪 → 叫什么（自动判断她/他/它）→ 完成
+     欢迎 → 家在哪（自动猜 + 用户确认/自己改）→ 叫什么（自动判断她/他/它）→ 完成
 */
 
 (function () {
   const OB_KEY = 'walk:onboard';
+  const DEFAULT_HOME = { lat: 1.2955887, lng: 103.8290996, label: 'Jalan Mutiara' };
 
   function shouldShow() {
     try { return localStorage.getItem(OB_KEY) !== 'done'; } catch { return true; }
@@ -31,13 +32,13 @@
   // 常见的母狗名（英文 / 中文）
   const FEMALE = new Set([
     'luna', 'bella', 'daisy', 'lucy', 'molly', 'sadie', 'chloe', 'maggie', 'rosie',
-    'lola', 'stella', 'ruby', 'coco', 'coco', 'penny', 'sophie', 'willow', 'hazel',
+    'lola', 'stella', 'ruby', 'coco', 'penny', 'sophie', 'willow', 'hazel',
     'nina', 'maya', 'zoe', 'ellie', 'pippa', 'poppy', 'lily', 'ivy', 'ginger',
     'pepper', 'honey', 'sugar', 'cookie', 'toffee', 'mocha', 'latte', 'muffin',
     'princess', 'queen', 'lady', 'girl', 'she', 'her',
     'adagio', 'aria', 'symphony', 'melody', 'harmony', 'sonata', 'vivace',
     '娜娜', '妞妞', '豆豆', '妹妹', '花花', '公主', '糖糖', '布丁', '奶茶', '团子',
-    '圆圆', '安安', '可可', '露露', '咪咪', '贝贝', '姐姐', '妹妹', '囡囡'
+    '圆圆', '安安', '可可', '露露', '咪咪', '贝贝', '姐姐', '囡囡'
   ]);
   // 常见的公狗名
   const MALE = new Set([
@@ -45,7 +46,7 @@
     'oscar', 'teddy', 'milo', 'cooper', 'bear', 'tucker', 'winston', 'louie',
     'bruno', 'jax', 'zeus', 'apollo', 'atlas', 'thor', 'loki', 'rex', 'ace',
     'bandit', 'buster', 'chester', 'diesel', 'gizmo', 'harley', 'jackson',
-    'king', 'kobe', 'mickey', 'peanut', 'pepper', 'puppy', 'rocco', 'ranger',
+    'king', 'kobe', 'mickey', 'peanut', 'puppy', 'rocco', 'ranger',
     'sam', 'sammy', 'shadow', 'simba', 'sparky', 'tank', 'tyson', 'walter',
     '旺财', '大黄', '小白', '黑豆', '虎子', '球球', '皮皮', '多多', '壮壮',
     '弟弟', '哥哥', '老板', '将军', '土豆'
@@ -61,7 +62,7 @@
     // 中文名里带「妹」「妞」「妈」等
     if (/[妞妹母女娃娘妃公主]$/.test(raw)) return 'female';
     if (/[哥弟爷爸王虎仔]$/.test(raw)) return 'male';
-    // 英文名以 a / ie / y 结尾偏女性，o / er / y 之外偏男性（弱规则，只在前两条不中时用）
+    // 英文名以 a / o 结尾的弱规则，只在前两条不中时用
     if (/[a]$/.test(raw) && raw.length > 3) return 'female';
     if (/[o]$/.test(raw) && raw.length > 3) return 'male';
     return 'other';
@@ -102,81 +103,148 @@
     $('[data-ob-skip]', obRoot()).onclick = close;
   }
 
-  /* ---------- 2. 家在哪 ---------- */
+  /* ---------- 2. 家在哪（自动猜 + 用户确认） ---------- */
   function renderHome() {
     const savedLabel = (() => { try { return localStorage.getItem('walk:home') || ''; } catch { return ''; } })();
+    const savedLat = Number(localStorage.getItem('walk:home_lat'));
+    const savedLng = Number(localStorage.getItem('walk:home_lng'));
 
     obRoot().innerHTML = `
       <div class="ob-step ob-form">
         <div class="ob-body">
           <p class="ob-step-label">Step 1 / 2</p>
           <h2 class="ob-title">你家在哪一带？</h2>
-          <p class="ob-sub">用来算路线离你多远、天气按哪个区报。不会公开，也不会一直追踪你。</p>
+          <p class="ob-sub">用来算路线离你多远、天气按哪个区报。位置由你确认，我们不会一直追踪你。</p>
 
-          <div class="ob-home-box" id="ob-home-box">
+          <div class="ob-home-box">
             <div class="ob-home-state" id="ob-home-state">
               <span class="ob-home-dot"></span>
               <span>正在定位…</span>
             </div>
+            <div class="ob-home-actions" id="ob-home-actions"></div>
+            <div class="ob-home-search" id="ob-home-search" hidden>
+              <input id="ob-home-q" type="search" placeholder="输入地名，例如 Tanglin / 东海岸" autocomplete="off">
+              <div class="ob-home-results" id="ob-home-results"></div>
+            </div>
           </div>
 
-          <button class="ob-cta" data-ob-next disabled>下一步</button>
+          <button class="ob-cta" data-ob-next disabled>就是这里，继续</button>
           <button class="ob-skip" data-ob-skip>先跳过，用默认位置</button>
         </div>
       </div>`;
 
     const stateEl = document.getElementById('ob-home-state');
+    const actionsEl = document.getElementById('ob-home-actions');
+    const searchEl = document.getElementById('ob-home-search');
+    const qEl = document.getElementById('ob-home-q');
+    const resultsEl = document.getElementById('ob-home-results');
     const nextBtn = $('[data-ob-next]', obRoot());
-    let home = null;
 
-    if (savedLabel) {
-      stateEl.innerHTML = `<span class="ob-home-dot ok"></span><span>${escapeHTML(savedLabel)}</span>`;
-      nextBtn.disabled = false;
-      home = { label: savedLabel };
-    }
+    let home = null;   // 用户确认过的位置
 
-    const apply = (label, lat, lng) => {
+    /* 把状态行画成「已选 / 待确认」 */
+    const paint = (label, kind) => {
+      const dot = kind === 'pending' ? '' : (kind === 'warn' ? ' warn' : ' ok');
+      stateEl.innerHTML = `<span class="ob-home-dot${dot}"></span><span>${escapeHTML(label)}</span>`;
+    };
+
+    /* 用户确认了一个位置 */
+    const confirm = (label, lat, lng) => {
       home = { label, lat, lng };
-      stateEl.innerHTML = `<span class="ob-home-dot ok"></span><span>${escapeHTML(label)}</span>`;
+      paint(label, 'ok');
+      actionsEl.innerHTML = `<button type="button" class="ob-home-change" data-ob-change>不是我这里，改一下</button>`;
+      $('[data-ob-change]', actionsEl).onclick = openSearch;
+      searchEl.hidden = true;
       nextBtn.disabled = false;
     };
 
-    const fail = (msg) => {
-      stateEl.innerHTML = `<span class="ob-home-dot warn"></span><span>${escapeHTML(msg)}</span>`;
-      nextBtn.disabled = false;
-      home = { label: 'Jalan Mutiara（默认）' };
+    /* 打开搜索：用户可以自己填地名 */
+    const openSearch = () => {
+      searchEl.hidden = false;
+      resultsEl.innerHTML = '';
+      qEl.value = '';
+      setTimeout(() => qEl.focus(), 60);
+      nextBtn.disabled = true;
+      paint('自己填一个位置', 'pending');
     };
 
-    // 自动定位
-    if (!navigator.geolocation) {
-      fail('这个浏览器不支持定位，用默认位置 Jalan Mutiara');
-    } else {
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          const { latitude: lat, longitude: lng } = pos.coords;
-          // 尝试反查地名；失败就用坐标
-          let label = '当前位置';
-          try {
-            const r = await fetch(
-              `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16&addressdetails=1`,
-              { headers: { 'Accept': 'application/json' } }
-            );
-            const j = await r.json();
-            const a = (j && j.address) || {};
-            const road = a.road || a.pedestrian || a.neighbourhood || a.suburb;
-            const area = a.suburb || a.neighbourhood || a.city_district || a.town;
-            const parts = [road, area].filter(Boolean);
-            if (parts.length) label = parts.join(' · ');
-            else if (j && j.display_name) label = j.display_name.split(',').slice(0, 2).join(' · ');
-          } catch {}
-          apply(label, lat, lng);
-        },
-        () => {
-          fail('没拿到位置，用默认位置 Jalan Mutiara');
-        },
-        { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 }
-      );
+    /* Nominatim 搜地名 */
+    let searchTimer = null;
+    const doSearch = async () => {
+      const q = (qEl.value || '').trim();
+      if (q.length < 2) { resultsEl.innerHTML = ''; return; }
+      resultsEl.innerHTML = `<p class="ob-home-tip">正在找…</p>`;
+      try {
+        const r = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&limit=6&q=${encodeURIComponent(q)}`,
+          { headers: { 'Accept': 'application/json' } }
+        );
+        const list = await r.json();
+        if (!Array.isArray(list) || !list.length) {
+          resultsEl.innerHTML = `<p class="ob-home-tip">没找到，换个说法试试（例如加个城市名）</p>`;
+          return;
+        }
+        resultsEl.innerHTML = list.map((it, i) => {
+          const main = (it.display_name || '').split(',').slice(0, 2).join(' · ');
+          return `<button type="button" class="ob-home-result" data-i="${i}">
+            <b>${escapeHTML(main)}</b>
+            <span>${escapeHTML((it.display_name || '').split(',').slice(2, 4).join(', '))}</span>
+          </button>`;
+        }).join('');
+        $$('[data-i]', resultsEl).forEach(b => {
+          b.onclick = () => {
+            const it = list[Number(b.dataset.i)];
+            const main = (it.display_name || '').split(',').slice(0, 2).join(' · ');
+            confirm(main, Number(it.lat), Number(it.lon));
+          };
+        });
+      } catch {
+        resultsEl.innerHTML = `<p class="ob-home-tip">网络没通，先跳过也行</p>`;
+      }
+    };
+    qEl.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(doSearch, 420);
+    });
+
+    /* 已经存过就不再问，直接显示并允许改 */
+    if (savedLabel) {
+      confirm(savedLabel, Number.isFinite(savedLat) ? savedLat : null, Number.isFinite(savedLng) ? savedLng : null);
+      return;
     }
+
+    /* 第一次：自动定位，但只作为建议，需要用户点「就是这里」 */
+    if (!navigator.geolocation) {
+      paint('这个浏览器不能定位，用默认位置 Jalan Mutiara', 'warn');
+      confirm(DEFAULT_HOME.label, DEFAULT_HOME.lat, DEFAULT_HOME.lng);
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude: lat, longitude: lng } = pos.coords;
+        let label = '当前位置';
+        try {
+          const r = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16&addressdetails=1`,
+            { headers: { 'Accept': 'application/json' } }
+          );
+          const j = await r.json();
+          const a = (j && j.address) || {};
+          const road = a.road || a.pedestrian || a.neighbourhood || a.suburb;
+          const area = a.suburb || a.neighbourhood || a.city_district || a.town;
+          const parts = [road, area].filter(Boolean);
+          if (parts.length) label = parts.join(' · ');
+          else if (j && j.display_name) label = j.display_name.split(',').slice(0, 2).join(' · ');
+        } catch {}
+        confirm(label, lat, lng);
+      },
+      () => {
+        paint('没拿到位置，先填一个吧', 'warn');
+        confirm(DEFAULT_HOME.label, DEFAULT_HOME.lat, DEFAULT_HOME.lng);
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 }
+    );
 
     nextBtn.onclick = () => {
       if (!home) return;
@@ -184,9 +252,12 @@
       renderName();
     };
     $('[data-ob-skip]', obRoot()).onclick = () => {
-      saveLocal({ home_label: 'Jalan Mutiara（默认）' });
+      saveLocal({ home_label: DEFAULT_HOME.label, home_lat: DEFAULT_HOME.lat, home_lng: DEFAULT_HOME.lng });
       renderName();
     };
+
+    // 允许点状态行本身也可以改
+    stateEl.onclick = () => { if (!searchEl.hidden) return; openSearch(); };
   }
 
   /* ---------- 3. 叫什么（自动判断代词） ---------- */
@@ -260,6 +331,7 @@
     $('[data-ob-finish]', obRoot()).onclick = () => {
       setDone();
       close();
+      if (typeof applyHome === 'function') applyHome();
       if (typeof render === 'function') render();
     };
   }
@@ -290,4 +362,5 @@
 
   // 暴露给外部复用
   window.guessDogSex = guessSex;
+  window.DEFAULT_HOME = DEFAULT_HOME;
 })();

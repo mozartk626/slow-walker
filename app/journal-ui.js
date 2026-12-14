@@ -161,6 +161,69 @@ function ageLabel(v) {
   return m ? `${y} 岁 ${m} 个月` : `${y} 岁`;
 }
 
+/* 资料页里「家的位置」编辑器：搜地名 → 用户点选 → 存本地并刷新顶部 */
+function bindHomeEditor() {
+  const btn = $('[data-edit-home]');
+  const box = $('#p-home-search');
+  const q = $('#p-home-q');
+  const results = $('#p-home-results');
+  const labelEl = $('#p-home-label');
+  if (!btn || !box || !q || !results) return;
+
+  const setHome = (label, lat, lng) => {
+    try {
+      localStorage.setItem('walk:home', label);
+      localStorage.setItem('walk:home_lat', String(lat));
+      localStorage.setItem('walk:home_lng', String(lng));
+    } catch {}
+    if (labelEl) labelEl.textContent = label;
+    if (typeof applyHome === 'function') applyHome();
+    box.hidden = true;
+    q.value = '';
+    results.innerHTML = '';
+    if (typeof loadWeather === 'function') loadWeather();
+  };
+
+  btn.onclick = () => {
+    box.hidden = !box.hidden;
+    if (!box.hidden) { q.value = ''; results.innerHTML = ''; setTimeout(() => q.focus(), 60); }
+  };
+
+  let timer = null;
+  const search = async () => {
+    const text = (q.value || '').trim();
+    if (text.length < 2) { results.innerHTML = ''; return; }
+    results.innerHTML = `<p class="ob-home-tip">正在找…</p>`;
+    try {
+      const r = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=6&q=${encodeURIComponent(text)}`,
+        { headers: { 'Accept': 'application/json' } }
+      );
+      const list = await r.json();
+      if (!Array.isArray(list) || !list.length) {
+        results.innerHTML = `<p class="ob-home-tip">没找到，换个说法试试</p>`;
+        return;
+      }
+      results.innerHTML = list.map((it, i) => {
+        const main = (it.display_name || '').split(',').slice(0, 2).join(' · ');
+        const sub = (it.display_name || '').split(',').slice(2, 4).join(', ');
+        return `<button type="button" class="ob-home-result" data-i="${i}">
+          <b>${escapeHTML(main)}</b><span>${escapeHTML(sub)}</span></button>`;
+      }).join('');
+      $$('[data-i]', results).forEach(b => {
+        b.onclick = () => {
+          const it = list[Number(b.dataset.i)];
+          const main = (it.display_name || '').split(',').slice(0, 2).join(' · ');
+          setHome(main, Number(it.lat), Number(it.lon));
+        };
+      });
+    } catch {
+      results.innerHTML = `<p class="ob-home-tip">网络没通，稍后再试</p>`;
+    }
+  };
+  q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 420); });
+}
+
 /* ---------------- 个人页 ---------------- */
 function renderProfile() {
   const p = journal.profile || {};
@@ -251,6 +314,24 @@ function renderProfile() {
     <button class="btn primary full" data-save-profile>保存</button>
   </div>
 
+  <div class="section">
+    <h3>家的位置</h3>
+    <p style="margin:0 0 10px;font-size:13px;color:var(--ink-2)">用来算路线离你多远、天气按哪个区报。随时可以改。</p>
+    <div class="ob-home-box">
+      <div class="ob-home-state">
+        <span class="ob-home-dot ok"></span>
+        <span id="p-home-label">${escapeHTML(localStorage.getItem('walk:home') || 'Jalan Mutiara')}</span>
+      </div>
+      <div class="ob-home-actions">
+        <button type="button" class="ob-home-change" data-edit-home>改一下位置</button>
+      </div>
+      <div class="ob-home-search" id="p-home-search" hidden>
+        <input id="p-home-q" type="search" placeholder="输入地名，例如 Tanglin / 东海岸" autocomplete="off">
+        <div class="ob-home-results" id="p-home-results"></div>
+      </div>
+    </div>
+  </div>
+
   ${signedIn ? `
   <div class="section">
     <h3>账号与同步</h3>
@@ -311,6 +392,9 @@ function bindProfile() {
     birthEl.oninput = () => { ageEl.textContent = ageLabel(birthEl.value); };
     birthEl.onchange = () => { ageEl.textContent = ageLabel(birthEl.value); };
   }
+
+  // 家的位置：自己改
+  bindHomeEditor();
 
   const saveBtn = $('[data-save-profile]');
   if (saveBtn) saveBtn.onclick = async () => {

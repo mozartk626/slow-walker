@@ -85,7 +85,18 @@ async function loadWeather() {
     ]);
 
     const item = fcast.items[0];
-    const area = item.forecasts.find(f => f.area === 'Tanglin') || item.forecasts.find(f => f.area === 'City');
+    // 按用户确认过的家位置，挑最近的气象区（NEA 给了每个区的中心坐标）
+    const meta = Array.isArray(fcast.area_metadata) ? fcast.area_metadata : [];
+    let nearest = null, nearD = Infinity;
+    for (const m of meta) {
+      const loc = m && m.label_location;
+      if (!loc) continue;
+      const d = Math.hypot(loc.latitude - HOME.lat, loc.longitude - HOME.lng);
+      if (d < nearD) { nearD = d; nearest = m.name; }
+    }
+    const area = (nearest && item.forecasts.find(f => f.area === nearest))
+      || item.forecasts.find(f => f.area === 'Tanglin')
+      || item.forecasts.find(f => f.area === 'City');
     const risk = rainRisk(area?.forecast);
 
     const st = temp.data.stations;
@@ -102,7 +113,7 @@ async function loadWeather() {
 
     state.weather = {
       forecast: area?.forecast || '—',
-      area: area?.area || 'Tanglin',
+      area: area?.area || nearest || 'Tanglin',
       rainRisk: risk,
       airC: best,
       uv: uvIdx,
@@ -774,6 +785,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet()
 
 clock();
 setInterval(clock, 30000);
+if (typeof applyHome === 'function') applyHome();
 render();
 loadWeather();
 setInterval(loadWeather, 5 * 60 * 1000);

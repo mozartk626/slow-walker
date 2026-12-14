@@ -1174,6 +1174,35 @@ html, body {
 .ob-home-dot.warn { background: var(--warn); animation: none; }
 @keyframes obPulse { 0%,100% { opacity: .35; } 50% { opacity: 1; } }
 
+/* 位置确认 / 自己改 */
+.ob-home-actions { margin-top: 10px; }
+.ob-home-change {
+  appearance: none; border: 1px solid var(--line); background: var(--surface);
+  color: var(--ink-2); font: inherit; font-size: 12.5px;
+  padding: 6px 12px; border-radius: 999px; cursor: pointer;
+}
+.ob-home-change:hover { border-color: var(--brick); color: var(--brick); }
+.ob-home-search { margin-top: 12px; }
+.ob-home-search input {
+  width: 100%; box-sizing: border-box;
+  border: 1px solid var(--line); background: var(--bg);
+  border-radius: 12px; padding: 11px 13px;
+  font: inherit; font-size: 15px; color: var(--ink);
+}
+.ob-home-search input:focus { outline: none; border-color: var(--brick); }
+.ob-home-results { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.ob-home-result {
+  appearance: none; text-align: left; cursor: pointer;
+  border: 1px solid var(--line); background: var(--bg);
+  border-radius: 12px; padding: 10px 12px;
+  font: inherit; color: var(--ink);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.ob-home-result:hover { border-color: var(--brick); background: var(--surface); }
+.ob-home-result b { font-size: 14px; font-weight: 600; }
+.ob-home-result span { font-size: 12px; color: var(--ink-2); }
+.ob-home-tip { margin: 0; font-size: 12.5px; color: var(--ink-2); }
+
 /* 代词提示行 */
 .ob-sex-hint {
   display: flex; flex-direction: column; gap: 6px;
