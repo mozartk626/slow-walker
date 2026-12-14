@@ -454,6 +454,10 @@ async function openTrackSummary(res) {
     ? `<div class="note-box info" style="margin-top:12px">${icon('info')}<span>这条还在本机，登录之后可以同步到云端。</span></div>`
     : '';
 
+  // 走够一段距离才配叫「一条路线」：太短的（在楼下转了一圈）不提供这个按钮
+  const canSaveRoute = distanceM >= 300 && pts.length >= 2
+    && !(typeof ROUTES !== 'undefined' && ROUTES.some(r => r.mine && r.trackId && String(r.trackId) === String(rec.id)));
+
   sheet.innerHTML = `
   <div class="sheet-inner">
     <div class="sheet-head">
@@ -483,6 +487,7 @@ async function openTrackSummary(res) {
     ${unsyncedNote}
 
     <div class="section">
+      ${canSaveRoute ? `<button class="btn ghost full save-route-btn" data-save-route>${icon('route')}存成一条路线</button>` : ''}
       <button class="btn ghost full" data-close>好</button>
       ${!isFresh ? `<button class="btn ghost full" data-del-track style="margin-top:10px;color:var(--danger)">删掉这一条</button>` : ''}
     </div>
@@ -490,6 +495,28 @@ async function openTrackSummary(res) {
 
   sheet.classList.add('open');
   $$('[data-close]', sheet).forEach(b => b.onclick = closeSheet);
+
+  const saveRouteBtn = $('[data-save-route]', sheet);
+  if (saveRouteBtn) {
+    saveRouteBtn.onclick = async () => {
+      saveRouteBtn.disabled = true;
+      saveRouteBtn.textContent = '保存中…';
+      try {
+        const res = await Routes.saveFromTrack({
+          id: rec.id, localId: rec.localId, source: rec.source || (rec.id ? 'cloud' : 'local'),
+          uid: rec.uid, minutes, distance_m: distanceM, distanceM, note: rec.note,
+          mood: rec.mood, points: pts
+        }, rec.note || null);
+        saveRouteBtn.textContent = res && res.cloud ? '已存成路线 · 首页看得到' : '已存成路线（本机）';
+        render();
+        setTimeout(() => { try { closeSheet(); } catch {} }, 800);
+      } catch (e) {
+        saveRouteBtn.disabled = false;
+        saveRouteBtn.textContent = '存成一条路线';
+        alert('存失败：' + String((e && e.message) || e));
+      }
+    };
+  }
 
   const delBtn = $('[data-del-track]', sheet);
   if (delBtn) {

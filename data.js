@@ -388,3 +388,7 @@ const ROUTES = [
 
 // NEA 2-hour forecast areas that overlap the routes above.
 const NEA_AREAS = ['Tanglin', 'City', 'Bukit Timah', 'Queenstown', 'Bukit Merah', 'Marine Parade'];
+
+// 内置路线的原始快照。启动后 Routes.refresh() 会把 ROUTES 换成
+// 「云端 routes 表 + 用户自建路线」的合并结果；云端挂了就用这份兜底。
+const ROUTES_SEED = ROUTES.slice();

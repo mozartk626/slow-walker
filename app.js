@@ -200,6 +200,18 @@ function scoreRoute(r) {
   // 没实地确认过的路线不能当第一推荐，但保留在折叠列表里让用户知道它的存在
   if (r.verified === false) s -= 28;
 
+  // 离家距离：太远的降权。不是硬过滤——用户可能就是想跑远一点。
+  // 家门口/1km 内不降，3km 以上明显降，5km 以上基本排到后面。
+  const _km = (typeof routeHomeKm === 'function') ? routeHomeKm(r) : null;
+  if (_km != null) {
+    if (_km > 8) s -= 22;
+    else if (_km > 5) s -= 14;
+    else if (_km > 3) s -= 7;
+  }
+
+  // 用户自己建的路线稍微提一点：自己走出来的，值得被看见
+  if (r.mine) s += 10;
+
   for (const f of state.filters) {
     if (f === 'shade' && r.shadePct < 70) s -= 30;
     if (f === 'offleash' && !r.offleash) s -= 30;
@@ -253,6 +265,9 @@ function routeCard(r, i) {
     `<span class="pill"><b>${r.distanceKm}</b> km</span>`,
     `<span class="pill">${transitText(r)}</span>`
   ];
+  const hd = (typeof homeDistText === 'function') ? homeDistText(r) : null;
+  if (hd) pills.push(`<span class="pill dist">${hd}</span>`);
+  if (r.mine) pills.push(`<span class="pill mine">我建的</span>`);
   if (r.offleash) pills.push(`<span class="pill hot">可放绳</span>`);
   if (r.water.length) pills.push(`<span class="pill cool">${icon('drop')}水碗 ${r.water.length}</span>`);
 
@@ -316,6 +331,9 @@ function heroRouteCard(r) {
     `<span class="pill"><b>${r.distanceKm}</b> km</span>`,
     `<span class="pill">${transitText(r)}</span>`
   ];
+  const hd = (typeof homeDistText === 'function') ? homeDistText(r) : null;
+  if (hd) pills.push(`<span class="pill dist">${hd}</span>`);
+  if (r.mine) pills.push(`<span class="pill mine">我建的</span>`);
   if (r.offleash) pills.push(`<span class="pill hot">可放绳</span>`);
   if (r.water.length) pills.push(`<span class="pill cool">${icon('drop')}水碗 ${r.water.length}</span>`);
 
@@ -709,7 +727,14 @@ function mapSVG() {  const W = 420, H = 210;
 /* 从家出发走到这条路线第一个途经点的 Google Maps 步行导航 */
 function openGoogleNav(r) {
   const dest = PLACES[r.waypoints[0]];
-  if (!dest) return;
+  if (!dest) {
+    // 自建路线没有地名途经点：有轨迹就用轨迹终点，没有就不跳
+    const p = r.path && r.path[r.path.length - 1];
+    if (p) {
+      window.open(`https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`, '_blank');
+    }
+    return;
+  }
   const url = `https://www.google.com/maps/dir/?api=1&origin=${HOME.lat},${HOME.lng}&destination=${dest.lat},${dest.lng}&travelmode=walking`;
   window.open(url, '_blank');
 }
@@ -740,6 +765,13 @@ function openRoute(id, opts = {}) {
   </div>`);
 
   let acc = 0;
+  if (r.mine && !r.waypoints.length) {
+    // 自建路线没有地名途经点：用轨迹本身说一句话
+    tl.push(`<div class="tl-item">
+      <p class="tl-name">你走出来的那条线</p>
+      <p class="tl-meta">${r.walkMin} 分钟 · ${r.distanceKm} km · ${(r.path || []).length} 个点</p>
+    </div>`);
+  }
   r.waypoints.forEach((w, i) => {
     const p = PLACES[w];
     const share = Math.round((r.walkMin * 0.82) / r.waypoints.length);
@@ -821,10 +853,9 @@ function openRoute(id, opts = {}) {
     ${r.caution ? `<div class="section"><div class="note-box caution">${icon('alert')}<span><b>注意。</b>${r.caution}</span></div></div>` : ''}
     ${ruleNote ? `<div class="section">${ruleNote}</div>` : ''}
 
-    <div class="section">
+    ${r.highlight ? `<div class="section">
       <div class="note-box info">${icon('info')}<span><b>看点。</b>${r.highlight}</span></div>
-    </div>
-
+    </div>` : ''}
     <div class="section">
       <h3>今天这个时段</h3>
       ${weatherBlock(r)}
@@ -1060,6 +1091,8 @@ if (typeof initAccount === 'function') {
           loadProfile().catch(() => {})
         ]);
       }
+      // 路线以云端为准（含用户自建的）；拿不到就继续用内置种子
+      if (typeof Routes !== 'undefined') await Routes.refresh().catch(() => {});
       await loadTrackList().catch(() => {});
       render();
       // 等第一帧画完再弹出 onboarding，避免白屏
