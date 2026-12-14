@@ -1,0 +1,607 @@
+/* =========================================================
+   account.js — 账号层（Supabase 版）
+   ---------------------------------------------------------
+   设计原则：
+   1. 邮箱验证码登录（6 位数字，不需要密码）
+   2. 记录存 Supabase，按 user_id 隔离，RLS 强制
+   3. 本地与云端取并集：谁都不会被抹掉
+   4. 配置缺失或连不上时，明确降级为本机模式，绝不假装成功
+   ========================================================= */
+
+const account = {
+  status: 'unknown',   // 'unknown' | 'signed-out' | 'signed-in' | 'offline' | 'pending'
+  user: null,
+  pending: null,       // 注册了但等邮箱确认时，记下邮箱
+  sb: null,
+  syncState: 'idle',   // 'idle' | 'syncing' | 'synced' | 'error' | 'local'
+  lastSync: null,
+  error: null
+};
+
+/* ---------------- 配置 ---------------- */
+function cloudConfig() {
+  const c = window.WALK_SUPABASE;
+  if (!c || !c.url || !c.anonKey) return null;
+  return c;
+}
+
+/* ---------------- 初始化 ---------------- */
+async function initAccount() {
+  const cfg = cloudConfig();
+
+  if (!cfg) {
+    account.status = 'offline';
+    account.syncState = 'local';
+    return account;
+  }
+
+  try {
+    if (typeof supabase === 'undefined' || !supabase.createClient) {
+      throw new Error('SDK 未加载');
+    }
+    account.sb = supabase.createClient(cfg.url, cfg.anonKey, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+    });
+
+    // OAuth 回跳时 URL 带 ?code=...，先把它换成本地 session
+    if (window.location.search.includes('code=') ||
+        window.location.hash.includes('access_token')) {
+      try { await account.sb.auth.getSession(); } catch {}
+    }
+
+    const { data, error } = await account.sb.auth.getSession();
+    if (error) throw error;
+
+    const s = data && data.session;
+    if (s && s.user) {
+      account.user = {
+        id: s.user.id,
+        email: s.user.email || '',
+        nickname: (s.user.user_metadata && s.user.user_metadata.nickname) || ''
+      };
+      account.status = 'signed-in';
+      store.set('pendingSignup', null);
+      await pullVisited();
+      // OAuth 回来后把地址栏里的 code 清掉，别让它留在历史里
+      if (window.location.search.includes('code=') || window.location.hash.includes('access_token')) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    } else {
+      // 之前注册过但还没确认的，记住这个状态，别让用户以为白注册了
+      const pending = store.get('pendingSignup');
+      if (pending && pending.email) {
+        account.pending = pending;
+        account.status = 'pending';
+        account.syncState = 'local';
+      } else {
+        account.status = 'signed-out';
+      }
+    }
+  } catch (e) {
+    account.status = 'offline';
+    account.syncState = 'local';
+    account.error = String((e && e.message) || e);
+  }
+  return account;
+}
+
+/* ---------------- 邮箱 + 密码 ---------------- */
+async function signInWithPassword(email, password) {
+  if (!account.sb) throw new Error('云端未接上，暂时只能本机试用。');
+  const { data, error } = await account.sb.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  if (!data || !data.user) throw new Error('登录失败。');
+
+  account.user = {
+    id: data.user.id,
+    email: data.user.email || email,
+    nickname: (data.user.user_metadata && data.user.user_metadata.nickname) || ''
+  };
+  account.status = 'signed-in';
+
+  await pullVisited();
+  const ids = [...state.visited];
+  if (ids.length) await pushVisits(ids);
+
+  return account.user;
+}
+
+async function signUpWithPassword(email, password) {
+  if (!account.sb) throw new Error('云端未接上，暂时只能本机试用。');
+  const { data, error } = await account.sb.auth.signUp({ email, password });
+  if (error) throw error;
+
+  // 项目开了邮箱确认时，signUp 拿不到 session。
+  // 这时候不算失败——账号确实建好了，只是还差一步确认。
+  // 把邮箱记下来，显示「等你确认」的状态，本地记录继续攒着。
+  if (!data.session) {
+    const pending = { email: data.user?.email || email, at: new Date().toISOString() };
+    store.set('pendingSignup', pending);
+    store.set('pendingPw', password);
+    account.pending = pending;
+    account.status = 'pending';
+    account.syncState = 'local';
+    return pending;
+  }
+
+  account.user = {
+    id: data.user.id,
+    email: data.user.email || email,
+    nickname: ''
+  };
+  account.status = 'signed-in';
+  store.set('pendingSignup', null);
+  await pullVisited();
+  const ids = [...state.visited];
+  if (ids.length) await pushVisits(ids);
+  return account.user;
+}
+
+async function signOut() {
+  try { if (account.sb) await account.sb.auth.signOut(); } catch {}
+  account.user = null;
+  account.pending = null;
+  store.set('pendingSignup', null);
+  account.status = account.sb ? 'signed-out' : 'offline';
+  account.syncState = account.sb ? 'idle' : 'local';
+}
+
+/* ---------------- Google 登录（GIS 直连） ----------------
+   不走 Supabase 的 /authorize 跳转。前端直接渲染 Google 按钮，
+   拿到 ID token 后换 Supabase session。授权页显示 consent screen 的 App name。
+   -------------------------------------------------------- */
+function googleReady() {
+  const cfg = cloudConfig();
+  return !!(cfg && cfg.googleClientId && window.google && google.accounts && google.accounts.id);
+}
+
+async function signInWithGoogle() {
+  const cfg = cloudConfig();
+  if (!cfg || !cfg.googleClientId) throw new Error('Google 登录未配置。');
+  if (!account.sb) throw new Error('云端未接上，暂时只能本机试用。');
+  if (!googleReady()) throw new Error('Google 组件还没加载好，稍等一下再试。');
+
+  // 隐藏手动表单，露出 Google 按钮
+  const form = $('[data-auth-form]');
+  const tabs = $('.auth-tabs');
+  const host = $('#gsi-fallback');
+  if (form) form.style.display = 'none';
+  if (tabs) tabs.style.display = 'none';
+  if (host) host.style.display = 'block';
+
+  const idToken = await new Promise((resolve, reject) => {
+    const host2 = document.getElementById('gsi-fallback');
+    if (!host2) { reject(new Error('Google 登录容器不存在。')); return; }
+    host2.innerHTML = '';
+
+    google.accounts.id.initialize({
+      client_id: cfg.googleClientId,
+      callback: resp => {
+        if (resp && resp.credential) resolve(resp.credential);
+        else reject(new Error('Google 没有返回凭据。'));
+      },
+      auto_select: false,
+      cancel_on_tap_outside: false
+    });
+
+    google.accounts.id.renderButton(host2, {
+      type: 'standard', theme: 'filled_black', size: 'large',
+      text: 'continue_with', shape: 'rectangular', width: 320
+    });
+
+    setTimeout(() => reject(new Error('没有完成 Google 登录。')), 120000);
+  });
+
+  if (form) form.style.display = '';
+  if (tabs) tabs.style.display = '';
+  if (host) host.style.display = 'none';
+
+  const { data, error } = await account.sb.auth.signInWithIdToken({
+    provider: 'google',
+    token: idToken
+  });
+  if (error) throw error;
+  if (!data || !data.user) throw new Error('登录失败。');
+
+  account.user = {
+    id: data.user.id,
+    email: data.user.email || '',
+    nickname: (data.user.user_metadata && (data.user.user_metadata.full_name || data.user.user_metadata.name)) || ''
+  };
+  account.status = 'signed-in';
+  store.set('pendingSignup', null);
+
+  await pullVisited();
+  const ids = [...state.visited];
+  if (ids.length) await pushVisits(ids);
+  return account.user;
+}
+
+/* ---------------- 同步 ---------------- */
+async function pullVisited() {
+  if (!account.sb || !account.user) return;
+  account.syncState = 'syncing';
+  try {
+    const { data, error } = await account.sb
+      .from('visits')
+      .select('route_id')
+      .eq('user_id', account.user.id);
+
+    if (error) throw error;
+
+    const remote = new Set((data || []).map(r => r.route_id));
+    const merged = new Set([...state.visited, ...remote]);
+    state.visited = merged;
+    store.set('visited', [...merged]);
+
+    const missing = [...merged].filter(id => !remote.has(id));
+    if (missing.length) await pushVisits(missing);
+
+    account.syncState = 'synced';
+    account.lastSync = new Date();
+  } catch (e) {
+    account.syncState = 'error';
+    account.error = String((e && e.message) || e);
+  }
+}
+
+async function pushVisits(routeIds) {
+  if (!account.sb || !account.user || !routeIds.length) return;
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const rows = routeIds.map(id => ({
+      user_id: account.user.id,
+      route_id: id,
+      walked_on: today
+    }));
+    const { error } = await account.sb
+      .from('visits')
+      .upsert(rows, { onConflict: 'user_id,route_id' });
+    if (error) throw error;
+    account.syncState = 'synced';
+    account.lastSync = new Date();
+  } catch (e) {
+    account.syncState = 'error';
+    account.error = String((e && e.message) || e);
+  }
+}
+
+async function toggleVisited(routeId) {
+  const adding = !state.visited.has(routeId);
+  if (adding) state.visited.add(routeId);
+  else state.visited.delete(routeId);
+  store.set('visited', [...state.visited]);
+
+  if (!account.sb || !account.user) return;
+
+  try {
+    if (adding) {
+      await pushVisits([routeId]);
+    } else {
+      const { error } = await account.sb
+        .from('visits')
+        .delete()
+        .eq('user_id', account.user.id)
+        .eq('route_id', routeId);
+      if (error) throw error;
+      account.syncState = 'synced';
+      account.lastSync = new Date();
+    }
+  } catch (e) {
+    account.syncState = 'error';
+    account.error = String((e && e.message) || e);
+  }
+}
+
+/* ---------------- 登录面板 ---------------- */
+let authMode = 'signin';   // 'signin' | 'signup'
+
+function openAuth(mode) {
+  if (mode === 'signin' || mode === 'signup') authMode = mode;
+  const sheet = $('#sheet');
+  const offline = account.status === 'offline';
+  const signedIn = account.status === 'signed-in';
+  const pending = account.status === 'pending';
+
+  sheet.innerHTML = `
+  <div class="sheet-inner">
+    <div class="sheet-head">
+      <button class="back" data-close aria-label="返回">${icon('back')}</button>
+      <p class="sheet-title">${signedIn ? '账号' : pending ? '等确认' : authMode === 'signup' ? '注册' : '登录'}</p>
+      <span style="width:34px"></span>
+    </div>
+    ${signedIn ? authProfileHTML() : pending ? authPendingHTML() : authFormHTML(offline)}
+  </div>`;
+
+  sheet.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  $$('[data-close]', sheet).forEach(b => b.onclick = closeSheet);
+
+  if (signedIn) {
+    const out = $('[data-signout]', sheet);
+    if (out) out.onclick = async () => { await signOut(); closeSheet(); render(); };
+    const done = $('[data-done]', sheet);
+    if (done) done.onclick = closeSheet;
+    return;
+  }
+
+  if (pending) {
+    const done = $('[data-done]', sheet);
+    if (done) done.onclick = closeSheet;
+    const retry = $('[data-retry]', sheet);
+    if (retry) retry.onclick = async () => {
+      retry.disabled = true; retry.textContent = '检查中…';
+      const ok = await retryPendingLogin();
+      retry.disabled = false; retry.textContent = '我确认好了，再试一次';
+      if (ok) { closeSheet(); render(); }
+      else { const e = $('#auth-err', sheet); if (e) e.textContent = '还没确认成功，稍等一下再试。'; }
+    };
+    return;
+  }
+
+  const form = $('[data-auth-form]', sheet);
+  if (!form) return;
+
+  // 顶部 登录 / 注册 切换
+  $$('[data-mode]', sheet).forEach(tab => {
+    tab.onclick = () => {
+      const m = tab.dataset.mode;
+      if (m === authMode) return;
+      authMode = m;
+      openAuth();
+    };
+  });
+
+  // Google 一键登录
+  const gmailBtn = $('[data-gmail]', sheet);
+  if (gmailBtn) gmailBtn.onclick = async () => {
+    const err = $('#auth-err', form);
+    if (err) err.textContent = '';
+    gmailBtn.disabled = true;
+    const span = $('span', gmailBtn);
+    const old = span ? span.textContent : '';
+    if (span) span.textContent = '正在连接…';
+    try {
+      await signInWithGoogle();
+      closeSheet();
+      render();
+    } catch (e) {
+      const m = String((e && e.message) || e);
+      if (err) err.textContent = /没有完成|closed|取消/i.test(m) ? '' : friendlyAuthError(e);
+      gmailBtn.disabled = false;
+      if (span) span.textContent = old || '用 Google 继续';
+    }
+  };
+
+  const isSignup = authMode === 'signup';
+  const submitLabel = isSignup ? '注册' : '登录';
+  const busyLabel = isSignup ? '注册中…' : '登录中…';
+
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const email = $('#auth-email', form).value.trim();
+    const pw = $('#auth-pw', form).value;
+    const err = $('#auth-err', form);
+    const btn = $('[data-submit]', form);
+    err.textContent = '';
+
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      err.textContent = '邮箱看起来不对。';
+      return;
+    }
+    if (pw.length < 6) {
+      err.textContent = '密码至少 6 位。';
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = busyLabel;
+
+    if (isSignup) {
+      /* ---------- 注册 ---------- */
+      try {
+        const res = await signUpWithPassword(email, pw);
+        if (res && res.email) {
+          // 账号建好了但需要邮箱确认（目前不会走到，留作兜底）
+          openAuth();
+        } else {
+          closeSheet(); render();
+        }
+      } catch (ex) {
+        const raw = String((ex && ex.message) || '');
+        if (/already registered|already exists|user already/i.test(raw)) {
+          err.innerHTML = '这个邮箱已经注册过了。<a href="#" data-tosignin style="color:var(--brick)">直接登录</a>';
+          const l = $('[data-tosignin]', err);
+          if (l) l.onclick = ev => { ev.preventDefault(); authMode = 'signin'; openAuth(); };
+        } else {
+          err.textContent = friendlyAuthError(ex);
+        }
+        btn.disabled = false; btn.textContent = submitLabel;
+      }
+      return;
+    }
+
+    /* ---------- 登录 ---------- */
+    try {
+      await signInWithPassword(email, pw);
+      closeSheet();
+      render();
+    } catch (ex) {
+      const raw = String((ex && ex.message) || '');
+      if (/invalid login|invalid credentials/i.test(raw)) {
+        err.innerHTML = '邮箱或密码不对。还没有账号？<a href="#" data-tosignup style="color:var(--brick)">用这个邮箱注册</a>';
+        const link = $('[data-tosignup]', err);
+        if (link) link.onclick = ev => {
+          ev.preventDefault();
+          authMode = 'signup';
+          openAuth();
+        };
+      } else {
+        err.textContent = friendlyAuthError(ex);
+      }
+      btn.disabled = false;
+      btn.textContent = submitLabel;
+    }
+  };
+}
+
+/* 注册了但还在等确认时，用存下的邮箱 + 密码再试一次 */
+async function retryPendingLogin() {
+  const p = account.pending || store.get('pendingSignup');
+  if (!p || !p.email) return false;
+  const pw = store.get('pendingPw');
+  if (!pw) return false;
+  try {
+    await signInWithPassword(p.email, pw);
+    store.set('pendingPw', null);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function authFormHTML(offline) {
+  const isSignup = authMode === 'signup';
+  const submitLabel = isSignup ? '注册' : '登录';
+
+  return `
+    <div class="detail-hero" style="padding-bottom:12px">
+      <h2 style="font-family:var(--serif);font-size:26px;font-weight:400">Slow <i style="color:var(--brick);font-style:italic">Walker</i></h2>
+      <p>登录之后，「足迹」里的记录会跟着账号走——换手机、换浏览器都还在。</p>
+    </div>
+
+    ${offline ? `
+    <div class="section">
+      <div class="note-box caution">${icon('alert')}<span><b>云端还没接上。</b>
+      登录暂时不可用。你的记录仍然存在这台设备上，不会丢。</span></div>
+    </div>` : ''}
+
+    <div class="auth-tabs" role="tablist">
+      <button type="button" class="auth-tab ${isSignup ? '' : 'on'}" data-mode="signin"
+              role="tab" aria-selected="${!isSignup}" ${offline ? 'disabled' : ''}>登录</button>
+      <button type="button" class="auth-tab ${isSignup ? 'on' : ''}" data-mode="signup"
+              role="tab" aria-selected="${isSignup}" ${offline ? 'disabled' : ''}>注册</button>
+    </div>
+
+    <div class="auth-gmail-wrap">
+      <button type="button" class="btn gmail full" data-gmail
+              data-label="用 Google 继续" ${offline ? 'disabled' : ''}>
+        <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">
+          <path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-2.8-.4-4H24v7.6h12.1c-.2 2-1.5 5-4.4 7l6.7 5.2c4-3.7 6.7-9.2 6.7-15.8Z"/>
+          <path fill="#34A853" d="M24 46c5.9 0 10.9-2 14.5-5.3l-6.9-5.4c-1.9 1.3-4.4 2.2-7.6 2.2-5.8 0-10.7-3.8-12.5-9.1l-7.2 5.5C8 41.4 15.4 46 24 46Z"/>
+          <path fill="#FBBC05" d="M11.5 28.4c-.5-1.4-.7-2.9-.7-4.4s.3-3 .7-4.4l-7.2-5.5C2.8 17 2 20.4 2 24s.8 7 2.3 9.9l7.2-5.5Z"/>
+          <path fill="#EA4335" d="M24 10.5c3.3 0 6.2 1.1 8.5 3.3l6.3-6.3C34.9 3.9 29.9 2 24 2 15.4 2 8 6.6 4.3 14.1l7.2 5.5c1.8-5.3 6.7-9.1 12.5-9.1Z"/>
+        </svg>
+        <span>用 Google 继续</span>
+      </button>
+      <div id="gsi-fallback" style="display:none;margin-top:10px"></div>
+      <p class="auth-or"><span>或者用邮箱密码</span></p>
+    </div>
+
+    <form data-auth-form class="auth-form" novalidate>
+      <label class="field">
+        <span>邮箱</span>
+        <input id="auth-email" type="email" inputmode="email" autocomplete="email"
+               placeholder="you@example.com" ${offline ? 'disabled' : ''}>
+      </label>
+
+      <label class="field">
+        <span>密码</span>
+        <input id="auth-pw" type="password"
+               autocomplete="${isSignup ? 'new-password' : 'current-password'}"
+               placeholder="至少 6 位" ${offline ? 'disabled' : ''}>
+        ${isSignup ? '<span class="field-hint">自己设一个，记牢就行。不用邮箱验证。</span>' : ''}
+      </label>
+
+      <p class="auth-err" id="auth-err" role="alert"></p>
+
+      <button class="btn primary full" data-submit type="submit" ${offline ? 'disabled' : ''}>
+        ${submitLabel}
+      </button>
+    </form>
+
+    <div class="section">
+      <div class="note-box info">${icon('info')}<span>${isSignup
+        ? '填邮箱和密码就能建账号，马上进，不用等确认邮件。'
+        : '已经有账号就直接登录。第一次来？点上面的「注册」。'}</span></div>
+    </div>`;
+}
+
+function authProfileHTML() {
+  const u = account.user || {};
+  const synced = account.syncState === 'synced';
+  const last = account.lastSync
+    ? account.lastSync.toLocaleTimeString('en-SG', { hour: '2-digit', minute: '2-digit', hour12: false })
+    : null;
+
+  return `
+    <div class="detail-hero">
+      <h2 style="font-family:var(--serif);font-size:26px;font-weight:400">${(u.email || '').split('@')[0] || '已登录'}</h2>
+      <p>${u.email || ''}</p>
+    </div>
+
+    <div class="section">
+      <div class="note-box ${synced ? 'info' : 'caution'}">${icon(synced ? 'check' : 'alert')}
+        <span>${synced
+          ? `记录已同步${last ? `，最近一次 ${last}` : ''}。`
+          : `同步没成功：${account.error || '未知原因'}。记录还在本机，下次会再试。`}</span>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>账号与同步</h3>
+      <div class="timeline">
+        <div class="tl-item">
+          <p class="tl-name">已走过 ${state.visited.size} 条路线</p>
+          <p class="tl-note">这些记录跟着账号走，换设备也在。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="actions" style="padding-bottom:8px">
+      <button class="btn full" data-done>好</button>
+      <button class="btn ghost full" data-signout>退出登录</button>
+    </div>`;
+}
+
+function authPendingHTML() {
+  const email = (account.pending && account.pending.email) || '你的邮箱';
+  return `
+    <div class="detail-hero" style="padding-bottom:8px">
+      <h2>账号建好了</h2>
+      <p>还差最后一步：确认 ${email}</p>
+    </div>
+
+    <div class="section">
+      <div class="note-box caution">${icon('alert')}<span><b>现在需要点一下邮件里的确认链接。</b>
+      确认完回到这里，点下面的按钮就能登进来。</span></div>
+    </div>
+
+    <div class="section">
+      <h3>这段时间你的记录</h3>
+      <div class="timeline">
+        <div class="tl-item">
+          <p class="tl-name">本机已经记下 ${state.visited.size} 条路线</p>
+          <p class="tl-note">登录成功的那一刻会自动同步上去，一条都不会丢。</p>
+        </div>
+      </div>
+    </div>
+
+    <p class="auth-err" id="auth-err" role="alert"></p>
+
+    <div class="actions" style="padding-bottom:8px">
+      <button class="btn primary full" data-retry>我确认好了，再试一次</button>
+      <button class="btn ghost full" data-done>先不用了</button>
+    </div>`;
+}
+
+function friendlyAuthError(e) {
+  const m = String((e && e.message) || e || '');
+  if (/rate|too many|429|email rate limit/i.test(m)) return '邮件发得太频繁了，等一两分钟再试。';
+  if (/invalid login|invalid credentials/i.test(m)) return '邮箱或密码不对。';
+  if (/already registered|already exists|user already/i.test(m)) return '这个邮箱已经注册过了，直接登录。';
+  if (/password.*(short|least|6)/i.test(m)) return '密码至少 6 位。';
+  if (/network|fetch|failed to fetch/i.test(m)) return '网络不通，检查一下再试。';
+  if (/email.*confirm|not confirmed/i.test(m)) return '邮箱还没确认，找管理员确认一下。';
+  return m || '出了点问题，再试一次。';
+}

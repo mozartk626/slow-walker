@@ -1,0 +1,704 @@
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+const BRAND_MARK = `<svg viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg"><g opacity=".97"><ellipse cx="34" cy="56" rx="9" ry="13" fill="currentColor" transform="rotate(-14 34 56)"/><circle cx="29" cy="36" r="3.1" fill="currentColor"/><circle cx="35.5" cy="33.5" r="3.4" fill="currentColor"/><circle cx="42" cy="33.5" r="3.2" fill="currentColor"/><circle cx="47.5" cy="36.5" r="2.6" fill="currentColor"/></g></svg>`;
+
+const ICONS = {
+  wind: '<path d="M3 8h9a3 3 0 1 0-3-3M3 12h13a3 3 0 1 1-3 3M3 16h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+  leaf: '<path d="M4 20c0-8 5-13 13-13 0 8-5 13-13 13Zm0 0 8-8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+  cup: '<path d="M5 8h10v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V8Zm10 1h2a2.5 2.5 0 0 1 0 5h-2M4 21h13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+  run: '<circle cx="14" cy="5" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 9 8 12l1 4-3 4M12 9l4 2 1 4-3 2M9 16l4 1 1 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+  rain: '<path d="M7 15a4 4 0 0 1 .6-8 5 5 0 0 1 9.6 1.4A3.3 3.3 0 0 1 17 15H7Zm2 3-1 3m5-3-1 3m5-3-1 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+  back: '<path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  check: '<path d="M4 12.5l5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  nav: '<path d="M20 4 4 11l7 2 2 7 7-16Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
+  car: '<path d="M4 16v-3l2-5h12l2 5v3M4 16h16M7 16v2m10-2v2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8" cy="13" r="1" fill="currentColor"/><circle cx="16" cy="13" r="1" fill="currentColor"/>',
+  alert: '<path d="M12 4 2.5 20h19L12 4Zm0 5v5m0 3v.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+  info: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 11v5m0-8v.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+  drop: '<path d="M12 3.5c3 4 5.5 6.6 5.5 9.5a5.5 5.5 0 0 1-11 0c0-2.9 2.5-5.5 5.5-9.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
+  route: '<circle cx="6" cy="6" r="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="18" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8.5 6H14a4 4 0 0 1 0 8h-4a4 4 0 0 0 0 8" fill="none" stroke="currentColor" stroke-width="1.7"/>',
+  map: '<path d="M9 4 3 6.5v14L9 18l6 2.5 6-2.5v-14L15 6.5 9 4Zm0 0v14m6-11.5v14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
+  paw: '<ellipse cx="7" cy="9" rx="2" ry="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/><ellipse cx="12" cy="7.5" rx="2" ry="2.7" fill="none" stroke="currentColor" stroke-width="1.6"/><ellipse cx="17" cy="9" rx="2" ry="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 12c-3 0-5 2-5 4.2 0 1.6 1.3 2.8 3 2.8h4c1.7 0 3-1.2 3-2.8C17 14 15 12 12 12Z" fill="none" stroke="currentColor" stroke-width="1.6"/>'
+};
+
+const icon = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+
+/* ---------------- state ---------------- */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('walk:' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('walk:' + k, JSON.stringify(v)); } catch {} }
+};
+
+const state = {
+  tab: 'today',
+  mood: null,
+  filters: new Set(),
+  visited: new Set(store.get('visited', [])),
+  route: null,
+  weather: null,
+  wxState: 'loading'
+};
+
+/* ---------------- weather ---------------- */
+// Pavement temperature is a rough model: asphalt runs far hotter than air.
+function pavementC(airC, uv, rainNow) {
+  if (rainNow) return airC + 2;
+  const sun = Math.min(uv / 11, 1);
+  return airC + 6 + sun * 11;
+}
+
+function rainRisk(forecast) {
+  if (!forecast) return 0;
+  const f = forecast.toLowerCase();
+  if (f.includes('thundery')) return 0.9;
+  if (f.includes('heavy')) return 0.85;
+  if (f.includes('showers')) return 0.6;
+  if (f.includes('rain')) return 0.65;
+  if (f.includes('cloudy')) return 0.15;
+  if (f.includes('fair') || f.includes('sunny')) return 0.03;
+  return 0.2;
+}
+
+async function loadWeather() {
+  try {
+    const [fcast, temp, uv] = await Promise.all([
+      fetch('https://api.data.gov.sg/v1/environment/2-hour-weather-forecast').then(r => r.json()),
+      fetch('https://api-open.data.gov.sg/v2/real-time/api/air-temperature').then(r => r.json()),
+      fetch('https://api-open.data.gov.sg/v2/real-time/api/uv').then(r => r.json())
+    ]);
+
+    const item = fcast.items[0];
+    const area = item.forecasts.find(f => f.area === 'Tanglin') || item.forecasts.find(f => f.area === 'City');
+    const risk = rainRisk(area?.forecast);
+
+    const st = temp.data.stations;
+    const rd = temp.data.readings[0].data;
+    let best = null, bestD = 1e9;
+    for (const r of rd) {
+      const s = st.find(x => x.id === r.stationId);
+      if (!s) continue;
+      const d = Math.hypot(s.location.latitude - HOME.lat, s.location.longitude - HOME.lng);
+      if (d < bestD) { bestD = d; best = r.value; }
+    }
+
+    const uvIdx = uv.data.records[0].index[0].value;
+
+    state.weather = {
+      forecast: area?.forecast || '—',
+      area: area?.area || 'Tanglin',
+      rainRisk: risk,
+      airC: best,
+      uv: uvIdx,
+      pavementC: pavementC(best ?? 30, uvIdx ?? 0, risk > 0.7),
+      updated: new Date(item.update_timestamp),
+      source: 'NEA'
+    };
+    state.wxState = 'ok';
+  } catch (e) {
+    state.wxState = 'error';
+  }
+  renderWeather();
+}
+
+function renderWeather() {
+  const el = $('#wx');
+  if (!el) return;
+  const w = state.weather;
+
+  if (state.wxState === 'loading') {
+    el.innerHTML = `<span class="wx-dot"></span><span>正在取 NEA 天气…</span>`;
+    return;
+  }
+  if (state.wxState === 'error' || !w) {
+    el.innerHTML = `<span class="wx-dot warn"></span><span>拿不到实时天气，路线仍按气候平均排序</span>`;
+    return;
+  }
+
+  const pawDanger = w.pavementC > 52;
+  const dot = pawDanger ? 'bad' : w.rainRisk > 0.5 ? 'warn' : 'ok';
+  const pawTxt = pawDanger ? `路面约 <b>${Math.round(w.pavementC)}°</b>，烫脚` : `路面约 <b>${Math.round(w.pavementC)}°</b>`;
+  const pronoun = (journal.profile && journal.profile.dog_sex === 'female') ? '她' : (journal.profile && journal.profile.dog_sex === 'male') ? '他' : localDogPronoun();
+  const hotNote = pawDanger ? ` · ${pronoun}的脚垫会不舒服` : '';
+  el.innerHTML = `
+    <span class="wx-dot ${dot}"></span>
+    <span><b>${w.area}</b> · ${w.forecast} · ${pawTxt}${hotNote}</span>
+    <span class="wx-more">${w.airC ? Math.round(w.airC) + '°C · ' : ''}UV ${w.uv}</span>`;
+}
+
+/* ---------------- scoring ---------------- */
+// The whole product logic lives here: mood first, then weather, then fit.
+function scoreRoute(r) {
+  let s = 50;
+
+  if (state.mood) {
+    if (r.mood.includes(state.mood)) s += 40;
+    else if (r.mood[0] === state.mood) s += 20;
+    else s -= 25;
+  }
+
+  const w = state.weather;
+  if (w) {
+    const wet = w.rainRisk > 0.5;
+    if (wet) {
+      s += (r.shadePct >= 90 ? 18 : r.shadePct >= 75 ? 8 : -10);
+      if (r.caution && /有盖|遮荫/.test(r.caution)) s += 4;
+    }
+    if (w.pavementC > 52) {
+      s += r.shadePct >= 80 ? 12 : r.shadePct >= 60 ? 0 : -14;
+      if (r.offleash && r.shadePct < 40) s -= 12;
+    }
+    if (w.uv >= 8 && r.shadePct < 40) s -= 8;
+  }
+
+  for (const f of state.filters) {
+    if (f === 'shade' && r.shadePct < 70) s -= 30;
+    if (f === 'offleash' && !r.offleash) s -= 30;
+    if (f === 'water' && !r.water.length) s -= 30;
+    if (f === 'short' && r.walkMin > 40) s -= 30;
+    if (f === 'nowalk' && r.transit === 'grab-both') s -= 20;
+    if (f === 'new' && state.visited.has(r.id)) s -= 30;
+  }
+
+  if (state.visited.has(r.id)) s -= 6;
+  return s;
+}
+
+function filteredRoutes() {
+  return ROUTES
+    .map(r => ({ r, s: scoreRoute(r) }))
+    .filter(x => x.s > 0)
+    .sort((a, b) => b.s - a.s)
+    .map(x => x.r);
+}
+
+/* ---------------- views ---------------- */
+function routeCard(r, i) {
+  const visited = state.visited.has(r.id);
+  const transitLabel = {
+    'none': '全程走',
+    'optional': '可打车回',
+    'grab-home': '回程打车',
+    'grab-both': '来回打车'
+  }[r.transit];
+
+  const shadeCol = r.shadePct;
+  const metrics = [
+    `<span class="metric"><b>${r.walkMin}</b> 分钟</span>`,
+    `<span class="metric"><b>${r.distanceKm}</b> km</span>`,
+    `<span class="metric">${transitLabel}</span>`
+  ];
+  if (r.offleash) metrics.push(`<span class="metric hl">可放绳</span>`);
+  if (r.water.length) metrics.push(`<span class="metric hl">${icon('drop')}水碗 ${r.water.length}</span>`);
+
+  return `
+  <article class="card ${visited ? 'visited' : ''}" data-route="${r.id}" tabindex="0" role="button">
+    <div class="card-top">
+      <h4>${r.title}</h4>
+    </div>
+    <p class="sum">${r.summary}</p>
+    <div class="metrics">${metrics.join('')}</div>
+    <div class="shadebar">
+      <div class="shadebar-track"><i class="s" style="width:${shadeCol}%"></i><i class="o" style="width:${100 - shadeCol}%"></i></div>
+      <span>阴凉 ${shadeCol}%</span>
+    </div>
+  </article>`;
+}
+
+function renderToday() {
+  const list = filteredRoutes();
+  const pronoun = (journal.profile && journal.profile.dog_sex === 'female') ? '她' : (journal.profile && journal.profile.dog_sex === 'male') ? '他' : localDogPronoun();
+  const moodName = MOODS.find(m => m.id === state.mood)?.label;
+  const moodLabel = (m) => m.id === 'run' ? `让${pronoun}跑` : m.label;
+
+  const head = state.mood
+    ? `<h3>今天想：${moodName}</h3><em>${list.length} 条</em>`
+    : `<h3>今天想干嘛</h3><em>先选一个</em>`;
+
+  return `
+  <div class="hero">
+    <img src="art/hero.png" alt="" style="object-position: 70% center">
+  </div>
+
+  <div class="start-walk-wrap">
+    <button class="start-walk" data-start-gps>
+      <span class="sw-icon">${icon('nav')}</span>
+      <span class="sw-main">
+        <b>开始记录今天的路线</b>
+        <small>实时 GPS · 走完自动存轨迹</small>
+      </span>
+      <span class="sw-go">开始</span>
+    </button>
+  </div>
+
+  <div class="moods">
+    <h2>你的 30–60 分钟</h2>
+    <div class="mood-grid">
+      ${MOODS.map(m => `
+        <button class="mood" data-mood="${m.id}" aria-pressed="${state.mood === m.id}">
+          <span class="m-label">${icon(m.icon)}${moodLabel(m)}</span>
+          <span class="m-sub">${m.sub}</span>
+        </button>`).join('')}
+    </div>
+  </div>
+
+  <div class="routes">
+    <div class="routes-head">${head}</div>
+    ${list.length ? list.map(routeCard).join('') : `<div class="empty">这个组合下没有路线。<br>去掉一两个条件试试。</div>`}
+  </div>
+
+  <div class="filters">
+    ${[
+      ['shade', '阴凉 > 70%'],
+      ['offleash', '能放绳'],
+      ['water', '有水碗'],
+      ['short', '40 分钟内'],
+      ['nowalk', '全程走'],
+      ['new', '没去过']
+    ].map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${state.filters.has(k)}">${l}</button>`).join('')}
+  </div>
+
+  <p class="footnote">
+    数据：NEA 两小时预报 / 实时气温 / UV，每 5 分钟更新一次。路线与时长是估算值，实地走一遍后修正。
+    水碗标记需要人工确认，标为「确认」的是实地看过的。
+  </p>`;
+}
+
+function renderCollection() {
+  const total = state.visited.size;
+  const km = ROUTES.filter(r => state.visited.has(r.id)).reduce((a, r) => a + r.distanceKm, 0);
+  const min = ROUTES.filter(r => state.visited.has(r.id)).reduce((a, r) => a + r.walkMin, 0);
+  const offleash = ROUTES.filter(r => state.visited.has(r.id) && r.offleash).length;
+  const dogName = (journal.profile && journal.profile.dog_name) || localDogName();
+
+  const badges = [
+    { id: 'first', name: '第一次出门', desc: '走完任意一条路线', on: total >= 1 },
+    { id: 'five', name: '五条路', desc: '走过 5 条不同的路线', on: total >= 5 },
+    { id: 'all', name: '走遍这一带', desc: '走完全部路线', on: total >= ROUTES.length },
+    { id: 'water', name: '找到水碗', desc: '走过 3 条有水碗的路线', on: ROUTES.filter(r => state.visited.has(r.id) && r.water.length).length >= 3 },
+    { id: 'run', name: '放开跑过', desc: '去过 2 个可放绳的地方', on: offleash >= 2 },
+    { id: 'rain', name: '雨天也出门', desc: '走完有盖路线', on: state.visited.has('r11') }
+  ];
+
+  return `
+  <div class="hero" style="aspect-ratio:16/9;margin-bottom:2px">
+    <img src="art/path.png" alt="" style="object-position:55% center">
+  </div>
+  <div class="section" style="padding-top:18px">
+    <h2 style="margin:0;font-family:var(--serif);font-size:26px;font-weight:400;letter-spacing:-.01em">${dogName}走过的地方</h2>
+    <p style="margin:6px 0 0;font-size:13px;color:var(--ink-2)">每走完一条，这块地图就多一点。</p>
+    ${accountStripHTML()}
+  </div>
+
+  <div class="stats-grid">
+    <div class="stat"><p class="k">走过路线</p><p class="v">${total}<small>/ ${ROUTES.length}</small></p></div>
+    <div class="stat"><p class="k">累计距离</p><p class="v">${km.toFixed(1)}<small>km</small></p></div>
+    <div class="stat"><p class="k">累计时间</p><p class="v">${Math.floor(min / 60)}<small>h ${min % 60}m</small></p></div>
+    <div class="stat"><p class="k">放绳次数</p><p class="v">${offleash}<small>处</small></p></div>
+  </div>
+
+  <div class="section">
+    <h3>点亮的地图</h3>
+  </div>
+  ${mapSVG()}
+
+  <div class="section">
+    <h3>徽章</h3>
+  </div>
+  <div class="badge-grid">
+    ${badges.map(b => `<div class="badge ${b.on ? 'on' : ''}"><p class="b-name">${b.name}</p><p class="b-desc">${b.desc}</p></div>`).join('')}
+  </div>
+
+  <div class="section">
+    <h3>已走过</h3>
+  </div>
+  <div class="routes" style="padding:0 20px">
+    ${ROUTES.filter(r => state.visited.has(r.id)).map(r => `
+      <article class="card visited" data-route="${r.id}" tabindex="0" role="button">
+        <h4 style="font-size:14.5px">${r.title}</h4>
+        <div class="metrics" style="margin-top:8px">
+          <span class="metric"><b>${r.walkMin}</b> 分钟</span>
+          <span class="metric"><b>${r.distanceKm}</b> km</span>
+          ${r.offleash ? '<span class="metric hl">可放绳</span>' : ''}
+        </div>
+      </article>`).join('') || `<div class="empty">还没有。去 Today 挑一条走。</div>`}
+  </div>
+
+  ${walkLogHTML()}`;
+}
+
+/* 遛狗日志：像 running log 一样的按天流水 */
+function walkLogHTML() {
+  if (typeof journal === 'undefined') return '';
+  const ws = journal.walks || [];
+
+  if (!account.user) {
+    return `
+    <div class="section">
+      <h3>出门记录</h3>
+      <div class="note-box info">${icon('info')}<span>登录后，每次出门都能记一笔，
+      路线、时长、心情、随手记都会存下来，换手机也在。</span></div>
+    </div>`;
+  }
+
+  if (!ws.length) {
+    return `
+    <div class="section">
+      <h3>出门记录</h3>
+      <div class="empty">还没有记录。打开任意一条路线，点「记一笔」。</div>
+    </div>`;
+  }
+
+  return `
+  <div class="section">
+    <h3>出门记录 <span class="h-count">${ws.length}</span></h3>
+  </div>
+  <div class="walk-list">
+    ${ws.map(walkCardHTML).join('')}
+  </div>`;
+}
+
+/* ---------------- account strip ---------------- */
+function accountStripHTML() {
+  if (typeof account === 'undefined') return '';
+
+  if (account.status === 'signed-in') {
+    const u = account.user || {};
+    const synced = account.syncState === 'synced';
+    return `
+      <button class="acct-strip on" data-account>
+        ${icon('paw')}
+        <span class="acct-main">
+          <b>${u.nickname || (u.email || '').split('@')[0]}</b>
+          <small>${synced ? '已同步' : '同步待重试'}</small>
+        </span>
+        <span class="acct-dot ${synced ? 'ok' : 'warn'}"></span>
+      </button>`;
+  }
+
+  if (account.status === 'offline') {
+    return `
+      <button class="acct-strip" data-account>
+        ${icon('paw')}
+        <span class="acct-main">
+          <b>登录，保存到账号</b>
+          <small>云端暂时未开通，点这里了解详情</small>
+        </span>
+        <span class="acct-cta">登录</span>
+      </button>`;
+  }
+
+  if (account.status === 'pending') {
+    return `
+      <button class="acct-strip" data-account>
+        ${icon('paw')}
+        <span class="acct-main">
+          <b>账号建好了，等邮箱确认</b>
+          <small>${state.visited.size} 条记录先存在本机</small>
+        </span>
+        <span class="acct-cta">查看</span>
+      </button>`;
+  }
+
+  return `
+    <button class="acct-strip" data-account>
+      ${icon('paw')}
+      <span class="acct-main">
+        <b>登录，记录跟着账号走</b>
+        <small>换手机也不会丢</small>
+      </span>
+      <span class="acct-cta">登录</span>
+    </button>`;
+}
+
+// A small schematic map: not real geography, but honest about relative position.
+function mapSVG() {  const W = 420, H = 210;
+  const pts = {
+    home: [150, 130],
+    chatsworth: [168, 122],
+    nassim: [176, 88],
+    emerald: [252, 118],
+    tiongbahru: [118, 178],
+    napiergate: [222, 96],
+    tanglingate: [200, 112],
+    sbg: [168, 62],
+    btgate: [196, 26],
+    dempsey: [110, 96],
+    loewen: [128, 104],
+    hollandv: [44, 78],
+    hortpark: [96, 196],
+    onenorth: [30, 118],
+    railcorridor: [46, 140],
+    mayfair: [62, 16],
+    tanjong: [196, 200]
+  };
+  const routePts = new Set();
+  ROUTES.forEach(r => r.waypoints.forEach(w => routePts.add(w)));
+
+  const dots = Object.entries(pts).map(([id, [x, y]]) => {
+    if (id === 'home') {
+      return `<circle cx="${x}" cy="${y}" r="6" fill="var(--ink)"/><circle cx="${x}" cy="${y}" r="11" fill="none" stroke="var(--ink)" stroke-width="1" opacity=".25"/>`;
+    }
+    const name = PLACES[id]?.name || id;
+    const walked = ROUTES.some(r => r.waypoints.includes(id) && state.visited.has(r.id));
+    const water = ROUTES.some(r => r.water.includes(id) && state.visited.has(r.id));
+    const fill = walked ? 'var(--accent)' : 'var(--line)';
+    const r = routePts.has(id) ? 4.5 : 3;
+    return `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>
+      ${water ? `<circle cx="${x + 8}" cy="${y - 6}" r="2.5" fill="var(--accent)" opacity=".8"/>` : ''}
+      <text x="${x}" y="${y + 15}" font-size="8.5" text-anchor="middle" fill="var(--ink-3)" font-family="inherit">${name.replace('植物园 (Tyersall 一带)', '植物园')}</text>`;
+  }).join('');
+
+  return `
+  <div class="map-wrap">
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="已点亮的地点示意图">
+      <rect width="${W}" height="${H}" fill="none"/>
+      ${dots}
+    </svg>
+    <div class="map-legend">
+      <span><i style="background:var(--accent)"></i>走过</span>
+      <span><i style="background:var(--line)"></i>没去过</span>
+      <span><i style="background:var(--accent);opacity:.8"></i>水碗</span>
+    </div>
+  </div>`;
+}
+
+/* ---------------- detail sheet ---------------- */
+function openRoute(id, opts = {}) {
+  const r = ROUTES.find(x => x.id === id);
+  if (!r) return;
+  state.route = r;
+  // 拉取这条路线上的公开标记。只在首次打开时拉一次，
+  // 否则 loadSpots 每次 resolve 都会重进 openRoute，形成重画死循环。
+  if (account.sb && !opts.noFetch) {
+    loadSpots(id).then(() => {
+      if (state.route && state.route.id === id && $('#sheet').classList.contains('open')) {
+        openRoute(id, { noFetch: true });
+      }
+    }).catch(() => {});
+  }
+  const sheet = $('#sheet');
+
+  const visited = state.visited.has(r.id);
+  const startName = 'Jalan Mutiara (家)';
+  const transitLabel = { 'none': '全程走', 'optional': '可打车回', 'grab-home': '回程打车', 'grab-both': '来回打车' }[r.transit];
+
+  const tl = [];
+  tl.push(`<div class="tl-item home">
+    <p class="tl-name">${startName}</p>
+    <p class="tl-meta">出发 · 0 分钟</p>
+  </div>`);
+
+  let acc = 0;
+  r.waypoints.forEach((w, i) => {
+    const p = PLACES[w];
+    const share = Math.round((r.walkMin * 0.82) / r.waypoints.length);
+    acc += share;
+    const wtr = WATER.filter(x => x.placeId === w);
+    tl.push(`<div class="tl-item ${wtr.length ? 'water' : ''}">
+      <p class="tl-name">${p.name}</p>
+      <p class="tl-meta">约 ${acc} 分钟 · ${p.type === 'park' ? '公园' : p.type === 'gate' ? '园门' : p.type === 'beach' ? '海边' : p.type === 'trail' ? '步道' : '街区'}</p>
+      ${wtr.map(x => `<p class="tl-note bowl">水碗 · ${x.name} — ${x.note}</p>`).join('')}
+    </div>`);
+  });
+
+  if (r.transit === 'grab-home' || r.transit === 'grab-both') {
+    tl.push(`<div class="tl-item warnpt">
+      <p class="tl-name">打车回</p>
+      <p class="tl-meta">GrabPet · 约 ${Math.max(8, Math.round(r.distanceKm * 3))} 分钟</p>
+      <p class="tl-note">23 kg 属中大型犬，GrabPet 一般一次只载一只，叫车前确认车型。</p>
+    </div>`);
+  }
+
+  const ruleNote = r.dogsAllowed === 'partial'
+    ? `<div class="note-box rule">${icon('alert')}<span><b>不是全程可带狗。</b>${r.caution || ''}</span></div>`
+    : '';
+
+  sheet.innerHTML = `
+  <div class="sheet-inner">
+    <div class="sheet-head">
+      <button class="back" data-close aria-label="返回">${icon('back')}</button>
+      <p class="sheet-title">${r.title}</p>
+      <button class="icon-btn ${visited ? 'done' : ''}" data-toggle="${r.id}">
+        ${visited ? icon('check') + '走过了' : '标记走完'}
+      </button>
+    </div>
+
+    <div class="detail-hero">
+      <h2>${r.title}</h2>
+      <p>${r.summary}</p>
+      <div class="metrics" style="margin-top:14px">
+        <span class="metric"><b>${r.walkMin}</b> 分钟</span>
+        <span class="metric"><b>${r.distanceKm}</b> km</span>
+        <span class="metric">阴凉 <b>${r.shadePct}%</b></span>
+        <span class="metric">${transitLabel}</span>
+        ${r.offleash ? '<span class="metric hl">可放绳</span>' : ''}
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="btn primary" data-nav>${icon('nav')}开始导航</button>
+      <button class="btn grab" data-grab>${icon('car')}叫车 <small>回程</small></button>
+    </div>
+
+    <div class="actions" style="margin-top:-4px">
+      <button class="btn soft" data-gps-here>${icon('route')}GPS 记录这条</button>
+      <button class="btn soft" data-log-walk>${icon('check')}手动记一笔</button>
+    </div>
+
+    <div class="actions" style="margin-top:-4px">
+      <button class="btn soft" data-add-spot>${icon('map')}标记地点</button>
+    </div>
+
+    ${journal.spots.length ? `
+    <div class="section">
+      <h3>这条路上的标记 <span class="h-count">${journal.spots.length}</span></h3>
+      <div class="spot-list">
+        ${journal.spots.map(spotCardHTML).join('')}
+      </div>
+    </div>` : ''}
+
+    <div class="section">
+      <h3>这条路上</h3>
+      <div class="timeline">${tl.join('')}</div>
+    </div>
+
+    ${r.caution ? `<div class="section"><div class="note-box caution">${icon('alert')}<span><b>注意。</b>${r.caution}</span></div></div>` : ''}
+    ${ruleNote ? `<div class="section">${ruleNote}</div>` : ''}
+
+    <div class="section">
+      <div class="note-box info">${icon('info')}<span><b>看点。</b>${r.highlight}</span></div>
+    </div>
+
+    <div class="section">
+      <h3>今天这个时段</h3>
+      ${weatherBlock(r)}
+    </div>
+  </div>`;
+
+  sheet.classList.add('open');
+  document.body.style.overflow = 'hidden';
+
+  $$('[data-close]', sheet).forEach(b => b.onclick = closeSheet);
+  const toggle = $('[data-toggle]', sheet);
+  if (toggle) toggle.onclick = async () => {
+    await toggleVisited(r.id);
+    openRoute(r.id);
+    render();
+  };
+  const nav = $('[data-nav]', sheet);
+  if (nav) nav.onclick = () => {
+    const dest = PLACES[r.waypoints[0]];
+    const url = `https://www.google.com/maps/dir/?api=1&origin=${HOME.lat},${HOME.lng}&destination=${dest.lat},${dest.lng}&travelmode=walking`;
+    window.open(url, '_blank');
+  };
+  const grab = $('[data-grab]', sheet);
+  if (grab) grab.onclick = () => {
+    window.open('https://grab.onelink.me/2695613898?pid=prototype', '_blank');
+  };
+
+  const logBtn = $('[data-log-walk]', sheet);
+  if (logBtn) logBtn.onclick = () => openLogWalk(r.id);
+
+  const gpsBtn = $('[data-gps-here]', sheet);
+  if (gpsBtn) gpsBtn.onclick = () => openGpsRecord(r.id);
+
+  const spotBtn = $('[data-add-spot]', sheet);
+  if (spotBtn) spotBtn.onclick = () => openAddSpot(r.id);
+
+  bindSpotDeletes();
+}
+
+function weatherBlock(r) {
+  const w = state.weather;
+  if (!w) return `<div class="note-box info">${icon('info')}<span>天气数据未加载，按季节平均判断。</div>`;
+  const wet = w.rainRisk > 0.5;
+  const hot = w.pavementC > 52;
+  const lines = [];
+  const pronoun = (journal.profile && journal.profile.dog_sex === 'female') ? '她' : (journal.profile && journal.profile.dog_sex === 'male') ? '他' : localDogPronoun();
+  lines.push(`预报 <b>${w.forecast}</b>，降雨概率约 <b>${Math.round(w.rainRisk * 100)}%</b>。`);
+  lines.push(`路面估算 <b>${Math.round(w.pavementC)}°C</b>${hot ? '，超过烫脚阈值，尽量走草地和树荫' : '，可以走' }。`);
+  if (wet && r.shadePct >= 80) lines.push(`这条路线阴凉 <b>${r.shadePct}%</b>，雨来得急时能找到树冠暂避。`);
+  if (wet && r.shadePct < 70) lines.push(`这条路线阴凉只有 <b>${r.shadePct}%</b>，下雨会没地方躲，建议换有盖的。`);
+  if (hot && r.offleash) lines.push(`地面热，让${pronoun}放绳前先用手背贴地 7 秒试试。`);
+  return `<div class="note-box ${wet || hot ? 'caution' : 'info'}">${icon('info')}<span>${lines.join(' ')}</div>`;
+}
+
+function closeSheet() {
+  $('#sheet').classList.remove('open');
+  document.body.style.overflow = '';
+}
+
+/* ---------------- render ---------------- */
+function render() {
+  const main = $('#main');
+  if (state.tab === 'today') {
+    main.innerHTML = renderToday();
+  } else if (state.tab === 'profile') {
+    main.innerHTML = renderProfile();
+  } else {
+    main.innerHTML = renderCollection();
+  }
+
+  $$('.tab').forEach(t => t.setAttribute('aria-current', t.dataset.tab === state.tab ? 'page' : 'false'));
+
+  $$('[data-mood]').forEach(b => b.onclick = () => {
+    state.mood = state.mood === b.dataset.mood ? null : b.dataset.mood;
+    render();
+  });
+  $$('[data-filter]').forEach(b => b.onclick = () => {
+    const k = b.dataset.filter;
+    state.filters.has(k) ? state.filters.delete(k) : state.filters.add(k);
+    render();
+  });
+  $$('[data-route]').forEach(c => {
+    c.onclick = () => openRoute(c.dataset.route);
+    c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRoute(c.dataset.route); } };
+  });
+  $$('[data-account]').forEach(b => b.onclick = openAuth);
+  $$('[data-start-gps]').forEach(b => b.onclick = () => openGpsRecord(null));
+  if (state.tab === 'profile') bindProfile();
+  bindWalkDeletes();
+  renderWeather();
+}
+
+function clock() {
+  const d = new Date();
+  $('#clock').textContent = d.toLocaleTimeString('en-SG', { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+$$('.tab').forEach(t => t.onclick = () => { state.tab = t.dataset.tab; render(); window.scrollTo(0, 0); });
+
+$('#sheet').addEventListener('click', e => {
+  if (e.target.id === 'sheet') closeSheet();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+
+clock();
+setInterval(clock, 30000);
+render();
+loadWeather();
+setInterval(loadWeather, 5 * 60 * 1000);
+
+// Account button in topbar
+const topbarAccount = $('#topbar-account');
+if (topbarAccount) topbarAccount.onclick = openAuth;
+
+// Account boots after first paint so the route list never waits on the network.
+if (typeof initAccount === 'function') {
+  initAccount()
+    .then(async () => {
+      if (account.user) {
+        await Promise.all([
+          loadWalks().catch(() => {}),
+          loadProfile().catch(() => {})
+        ]);
+      }
+      render();
+      // 等第一帧画完再弹出 onboarding，避免白屏
+      if (typeof startOnboarding === 'function') setTimeout(startOnboarding, 400);
+    })
+    .catch(() => {
+      render();
+      if (typeof startOnboarding === 'function') setTimeout(startOnboarding, 400);
+    });
+}
