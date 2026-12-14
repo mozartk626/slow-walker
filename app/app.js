@@ -232,6 +232,47 @@ function routeCard(r, i) {
   </article>`;
 }
 
+/* 「你现在在哪」——和「家」分开显示，免得以为家位置错了 */
+function hereStripHTML() {
+  if (typeof HERE === 'undefined') return '';
+  const homeName = shortLabel(HOME.label);
+
+  if (HERE.state === 'locating' || HERE.state === 'idle') {
+    return `<div class="here-strip">
+      <span class="here-dot"></span>
+      <span class="here-text">正在看你现在在哪…</span>
+    </div>`;
+  }
+
+  if (HERE.state === 'denied' || HERE.state === 'unsupported') {
+    return `<div class="here-strip muted">
+      <span class="here-dot warn"></span>
+      <span class="here-text">不知道你现在在哪（${HERE.error || '没开定位'}）。路线仍按「${escapeHTML(homeName)}」算。</span>
+    </div>`;
+  }
+
+  // 已拿到位置
+  const dist = hereDistanceM();
+  const place = HERE.label ? shortLabel(HERE.label) : null;
+  const nearHome = dist != null && dist < 120;
+
+  if (nearHome) {
+    return `<div class="here-strip">
+      <span class="here-dot ok"></span>
+      <span class="here-text">你现在就在家附近${place ? `（${escapeHTML(place)}）` : ''}</span>
+    </div>`;
+  }
+
+  return `<div class="here-strip away">
+    <span class="here-dot warn"></span>
+    <span class="here-text">
+      你现在在 <b>${escapeHTML(place || '外面')}</b>${dist != null ? ` · ${hereText()}` : ''}
+      <small>路线和天气按「${escapeHTML(homeName)}」算</small>
+    </span>
+    <button class="here-btn" data-home-to-here>把这里当家</button>
+  </div>`;
+}
+
 function renderToday() {
   const list = filteredRoutes();
   const pronoun = (journal.profile && journal.profile.dog_sex === 'female') ? '她' : (journal.profile && journal.profile.dog_sex === 'male') ? '他' : localDogPronoun();
@@ -256,6 +297,7 @@ function renderToday() {
       </span>
       <span class="sw-go">开始</span>
     </button>
+    ${hereStripHTML()}
   </div>
 
   <div class="moods">
@@ -730,6 +772,22 @@ function render() {
   });
   $$('[data-account]').forEach(b => b.onclick = openAuth);
   $$('[data-start-gps]').forEach(b => b.onclick = () => openGpsRecord(null));
+
+  // 「把这里当家」：用当前定位替换家位置
+  const toHere = $('[data-home-to-here]');
+  if (toHere) toHere.onclick = () => {
+    if (HERE.lat == null) return;
+    const label = HERE.label || '当前位置';
+    try {
+      localStorage.setItem('walk:home', label);
+      localStorage.setItem('walk:home_lat', String(HERE.lat));
+      localStorage.setItem('walk:home_lng', String(HERE.lng));
+    } catch {}
+    if (typeof applyHome === 'function') applyHome();
+    if (typeof loadWeather === 'function') loadWeather();
+    render();
+  };
+
   if (state.tab === 'profile') bindProfile();
 
   // 轨迹卡片：点开回顾地图
@@ -788,6 +846,12 @@ setInterval(clock, 30000);
 if (typeof applyHome === 'function') applyHome();
 render();
 loadWeather();
+// 顺手看一下现在人在哪（和「家」分开，只做提示）
+if (typeof locateHere === 'function') {
+  setTimeout(() => {
+    locateHere(() => { if (state.tab === 'today') render(); });
+  }, 600);
+}
 setInterval(loadWeather, 5 * 60 * 1000);
 
 // Account button in topbar

@@ -27,6 +27,77 @@ function shortLabel(label) {
   return String(label).split(' · ')[0].split('（')[0].trim();
 }
 
+/* ---------------- 当前实际位置（和「家」分开） ---------------- */
+// 家 = 用户确认过的固定位置，用来算路线和天气。
+// 当前位置 = 这一次打开 App 时手机在哪，用来提醒「你离家多远了」。
+const HERE = { lat: null, lng: null, label: null, accuracy: null, at: null, state: 'idle', error: null };
+
+function hereDistanceM() {
+  if (HERE.lat == null || HOME.lat == null) return null;
+  const R = 6371000;
+  const toRad = d => d * Math.PI / 180;
+  const dLat = toRad(HERE.lat - HOME.lat);
+  const dLng = toRad(HERE.lng - HOME.lng);
+  const h = Math.sin(dLat / 2) ** 2 +
+            Math.cos(toRad(HOME.lat)) * Math.cos(toRad(HERE.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/* 反查当前地点的地名（失败就留空，不影响使用） */
+async function reverseLabel(lat, lng) {
+  try {
+    const r = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16&addressdetails=1`,
+      { headers: { Accept: 'application/json' } }
+    );
+    const j = await r.json();
+    const a = (j && j.address) || {};
+    const road = a.road || a.pedestrian || a.neighbourhood || a.suburb;
+    const area = a.suburb || a.neighbourhood || a.city_district || a.town;
+    const parts = [road, area].filter(Boolean);
+    if (parts.length) return parts.join(' · ');
+    if (j && j.display_name) return j.display_name.split(',').slice(0, 2).join(' · ');
+  } catch {}
+  return null;
+}
+
+/* 取一次当前位置，然后回调刷新界面 */
+function locateHere(onUpdate) {
+  if (!navigator.geolocation) { HERE.state = 'unsupported'; onUpdate && onUpdate(); return; }
+  HERE.state = 'locating';
+  onUpdate && onUpdate();
+
+  navigator.geolocation.getCurrentPosition(
+    async pos => {
+      const c = pos.coords;
+      HERE.lat = c.latitude;
+      HERE.lng = c.longitude;
+      HERE.accuracy = c.accuracy || null;
+      HERE.at = Date.now();
+      HERE.state = 'ok';
+      HERE.error = null;
+      onUpdate && onUpdate();          // 先出距离，地名慢一步再补
+      const label = await reverseLabel(c.latitude, c.longitude);
+      if (label) { HERE.label = label; onUpdate && onUpdate(); }
+    },
+    err => {
+      HERE.state = 'denied';
+      HERE.error = err && err.code === 1 ? '定位权限没开' : '暂时拿不到位置';
+      onUpdate && onUpdate();
+    },
+    { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+  );
+}
+
+/* 「你现在离家 3.2 公里」这类文案 */
+function hereText() {
+  const d = hereDistanceM();
+  if (d == null) return '';
+  if (d < 120) return '就在家附近';
+  if (d < 1000) return `离家 ${Math.round(d / 10) * 10} 米`;
+  return `离家 ${(d / 1000).toFixed(1)} 公里`;
+}
+
 const DOG = { name: 'Adagio', weightKg: 23, sex: 'female' };
 
 // mood = the thought you have before you leave. This is the primary filter.
