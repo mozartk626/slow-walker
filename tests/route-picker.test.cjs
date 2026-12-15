@@ -13,8 +13,9 @@ function picker() {
     { id: 'c', walkMin: 20, shadePct: 60, transit: 'none', verified: true }
   ].map(r => ({ mood: [], water: [], ...r }));
   const state = { filters: new Set(), visited: new Set() };
-  const logic = source.slice(source.indexOf('function scoreRoute'), source.indexOf('/* ---------------- views'));
-  const api = vm.runInNewContext(logic + '\n({ filteredRoutes, recommendationPool })', { state, ROUTES: routes });
+  const logic = source.slice(source.indexOf('function pawRisk'), source.indexOf('/* ---------------- views'));
+  const today = source.slice(source.indexOf('function todayPool'), source.indexOf('function renderToday'));
+  const api = vm.runInNewContext(logic + today + '\n({ filteredRoutes, recommendationPool, todayPool, pawRisk, scoreRoute })', { state, ROUTES: routes });
   return { state, routes, ...api };
 }
 
@@ -45,4 +46,26 @@ test('run requires an off-leash area and water remains a strict condition', () =
   assert.deepEqual(filteredRoutes().map(r => r.id), ['a']);
   state.filters.add('water');
   assert.equal(filteredRoutes().length, 0);
+});
+
+test('heat prompts use the displayed estimate', () => {
+  const { pawRisk } = picker();
+  assert.deepEqual([39,40,44,45,48].map(pavementC => pawRisk({pavementC})), [0,1,1,2,2]);
+});
+
+test('today falls back to planning without promoting unverified cover', () => {
+  const { state, routes, todayPool } = picker();
+  state.weather = { rainRisk: 0.9 };
+  assert.deepEqual(Array.from(todayPool(), r => r.id), ['b']);
+  routes[1].verified = false;
+  assert.deepEqual(Array.from(todayPool(), r => r.id), ['c']);
+  routes[2].verified = false;
+  assert.equal(todayPool().length, 3);
+});
+
+test('without preferences shade and duration affect ranking', () => {
+  const { scoreRoute, routes } = picker();
+  const route = routes[2];
+  assert(scoreRoute(route) > scoreRoute({...route, shadePct: 10}));
+  assert(scoreRoute(route) > scoreRoute({...route, walkMin: 60}));
 });

@@ -76,8 +76,8 @@ async function loadTrackList() {
 
 /* ---------------- weather ---------------- */
 // Pavement temperature is a rough model: asphalt runs far hotter than air.
-function pavementC(airC, uv, rainNow) {
-  if (rainNow) return airC + 2;
+// A two-hour rain forecast doesn't tell us whether the pavement is wet.
+function pavementC(airC, uv) {
   const sun = Math.min(uv / 11, 1);
   return airC + 6 + sun * 11;
 }
@@ -132,13 +132,14 @@ async function loadWeather() {
 
     const uvIdx = uv.data.records[0].index[0].value;
 
+    if (!Number.isFinite(best) || !Number.isFinite(uvIdx)) throw new Error('Missing weather observation');
     state.weather = {
       forecast: area?.forecast || '—',
       area: area?.area || nearest || 'Tanglin',
       rainRisk: risk,
       airC: best,
       uv: uvIdx,
-      pavementC: pavementC(best ?? 30, uvIdx ?? 0, risk > 0.7),
+      pavementC: pavementC(best, uvIdx),
       updated: new Date(item.update_timestamp),
       source: 'NEA'
     };
@@ -174,16 +175,15 @@ function renderWeather() {
     return;
   }
 
-  const pawDanger = w.pavementC > 52;
-  const dot = pawDanger ? 'bad' : w.rainRisk > 0.5 ? 'warn' : 'ok';
-  const pronoun = dogPronoun();
-  const pawTxt = pawDanger ? `预计路面 ${Math.round(w.pavementC)}° 烫脚` : `预计路面 ${Math.round(w.pavementC)}°`;
-  const hotNote = pawDanger ? ` · ${pronoun}的脚垫会不舒服` : '';
+  const heat = pawRisk(w);
+  const dot = heat === 2 ? 'bad' : heat || w.rainRisk > 0.5 ? 'warn' : 'ok';
+  const pawTxt = `估算路面 ${Math.round(w.pavementC)}°`;
+  const hotNote = heat === 2 ? ' · 可能烫脚，建议晚点走' : heat ? ' · 当心烫脚' : '';
 
   el.innerHTML = `
     <span class="wx-dot ${dot}"></span>
     <span class="wx-body">
-      <span class="wx-line"><b>${HOME.configured ? '' : '参考 · '}${escapeHTML(w.area)}</b><i>·</i>${forecastText(w.forecast)}</span>
+      <span class="wx-line"><b>${HOME.configured ? '' : '参考 · '}${escapeHTML(w.area || '新加坡')}</b><i>·</i>${forecastText(w.forecast)}</span>
       <span class="wx-sub">${pawTxt}${hotNote}</span>
     </span>
     <span class="wx-temp">
@@ -194,8 +194,21 @@ function renderWeather() {
 
 /* ---------------- scoring ---------------- */
 // The whole product logic lives here: mood first, then weather, then fit.
+// Conservative UI prompts, not clinical burn thresholds or a safety guarantee.
+function pawRisk(w) {
+  const estimate = Math.round(w?.pavementC);
+  return estimate >= 45 ? 2 : estimate >= 40 ? 1 : 0;
+}
+
+function confirmedCover(r) {
+  return r.covered && r.verified === true;
+}
+
 function scoreRoute(r) {
-  let s = 50;
+  let s = 50 + (r.shadePct || 0) / 10;
+  if (r.walkMin > 0 && r.walkMin <= 40) s += 4;
+  if (r.transit === 'none') s += 2;
+  if (r.dogsAllowed === 'partial') s -= 8;
   for (const key of state.preferences || []) {
     if (PREFERENCES.find(p => p[0] === key)?.[2](r)) s += 18;
   }
@@ -207,13 +220,8 @@ function scoreRoute(r) {
 
   const w = state.weather;
   if (w) {
-    const wet = w.rainRisk > 0.5;
-    if (wet) {
-      s += (r.shadePct >= 90 ? 18 : r.shadePct >= 75 ? 8 : -10);
-      // 有盖是路线自己的属性，不是从注意事项里猜出来的
-      if (r.covered) s += 22;
-    }
-    if (w.pavementC > 52) {
+    if (w.rainRisk > 0.5 && confirmedCover(r)) s += 22;
+    if (pawRisk(w)) {
       s += r.shadePct >= 80 ? 12 : r.shadePct >= 60 ? 0 : -14;
       if (r.offleash && r.shadePct < 40) s -= 12;
     }
@@ -264,8 +272,8 @@ function filteredRoutes() {
 }
 
 function recommendationPool(list) {
-  if (state.mood === 'rain') return list.filter(r => r.covered && r.verified !== false);
-  const verified = list.filter(r => r.verified !== false);
+  if (state.mood === 'rain') return list.filter(confirmedCover);
+  const verified = list.filter(r => r.verified === true);
   return verified.length ? verified : list;
 }
 
@@ -333,26 +341,27 @@ function reasonFor(r) {
   const matches = PREFERENCES.filter(([key,,test]) => state.preferences.includes(key) && test(r));
   if (matches.length) bits.push('符合你选的「' + matches.map(p => p[1]).slice(0,2).join('、') + '」');
 
-  if (w) {
-    if (w.pavementC > 52 && r.shadePct >= 80) {
-      bits.push(`预计路面 ${Math.round(w.pavementC)}°，这条阴凉 ${r.shadePct}%`);
-    } else if (w.pavementC > 52 && r.shadePct < 50) {
-      bits.push(`预计路面 ${Math.round(w.pavementC)}°，这条晒，晚点再走`);
-    } else if (w.rainRisk > 0.5 && r.covered && r.verified !== false) {
-      bits.push(`可能会下雨，这条几乎全程有盖`);
-    } else if (w.rainRisk > 0.5) {
-      bits.push(`可能会下雨，出门记得带伞`);
-    }
+  if (pawRisk(w)) bits.unshift('等路面降温后再走');
+  if (w?.rainRisk > 0.5) {
+    bits.unshift(confirmedCover(r) ? '这条有盖，仍需留意雷雨' : '遮雨条件未确认，建议雨停后再走');
+  }
+  if (!bits.length) {
+    if (r.shadePct > 0) bits.push(`预计约 ${r.shadePct}% 路段有树荫`);
+    if (r.walkMin > 0) bits.push(`约 ${r.walkMin} 分钟`);
+    if (r.transit === 'none') bits.push('全程步行');
   }
 
-  if (!state.visited.has(r.id)) bits.push('还没走过');
-  else bits.push('走过了，可以再走');
+  if (!bits.length) bits.push('先看看沿途停靠点');
 
   return bits.filter(Boolean).join('，');
 }
 
 /* 「今天走这条」大卡：结论 + 一个主按钮 */
 function heroRouteCard(r, next) {
+  const wet = state.weather?.rainRisk > 0.5;
+  const later = wet || pawRisk(state.weather);
+  const label = wet ? (confirmedCover(r) ? '有盖路线' : '雨后备选') :
+    later ? '晚些再走' : r.verified ? '今天走这条' : '路线参考';
   const visited = state.visited.has(r.id);
   const tone = shadeTone(r.shadePct);
 
@@ -371,7 +380,7 @@ function heroRouteCard(r, next) {
   return `
   <article class="hero-card tone-${tone}">
     <div class="hero-card-top">
-      <span class="hero-eyebrow">${icon('paw')}${r.verified === false ? '看看这条' : '今天走这条'}</span>
+      <span class="hero-eyebrow">${icon('paw')}${label}</span>
       ${favoriteButton(r)}
       ${next ? '<button class="pick-next" data-next>换一条 ↻</button>' : ''}
     </div>
@@ -382,11 +391,12 @@ function heroRouteCard(r, next) {
     <p class="hero-why">${reasonFor(r)}</p>
     ${waypointPreview(r) || `<p class="hero-sum">${routeDescription(r)}</p>`}
     <div class="rcard-pills">${pills.join('')}</div>
+    ${later ? `<button class="hero-cta" data-route="${r.id}">查看路线</button>` : `
     <button class="hero-cta" data-start-this="${r.id}">
       <span>开始走这条</span>
       <small>同时开 GPS 记录 · 走完存成一条轨迹</small>
     </button>
-    <button class="hero-nav" data-nav-this="${r.id}">${icon('nav')}只开 Google Maps 导航</button>
+    <button class="hero-nav" data-nav-this="${r.id}">${icon('nav')}只开 Google Maps 导航</button>`}
     ${visited ? `<p class="hero-note">${icon('check')}你们走过这条</p>` : ''}
   </article>`;
 }
@@ -411,26 +421,35 @@ function toggleFavorite(id) {
 
 function todayPool() {
   const sorted = [...ROUTES].sort((a,b) => scoreRoute(b) - scoreRoute(a));
-  if (state.weather?.rainRisk > 0.5) return sorted.filter(r => r.covered && r.verified !== false);
-  const verified = sorted.filter(r => r.verified !== false);
-  return verified.length ? verified : sorted;
+  const wet = state.weather?.rainRisk > 0.5;
+  const covered = wet ? sorted.filter(confirmedCover) : [];
+  if (covered.length) return covered;
+  const verified = sorted.filter(r => r.verified === true);
+  const pool = verified.length ? verified : sorted;
+  // Rotate comparable choices daily in Singapore, keeping nearby and preferred routes first.
+  if (!wet && !pawRisk(state.weather) && !state.preferences?.length && pool.length > 1) {
+    const count = pool.filter(r => scoreRoute(pool[0]) - scoreRoute(r) <= 4).length;
+    const day = Math.floor((Date.now() + 8 * 3600000) / 86400000);
+    pool.unshift(...pool.splice(day % count, 1));
+  }
+  return pool;
 }
 
 function renderToday() {
   const dogName = journal.profile?.dog_name || localDogName();
   const pool = todayPool();
   const top = pool.find(r => r.id === state.picked) || pool[0];
-  const caution = state.weather?.rainRisk > 0.5 || state.weather?.pavementC > 52;
+  const caution = state.weather?.rainRisk > 0.5 || pawRisk(state.weather);
   return `
   <section class="walk-invite">
     <div>
       <h1>${dogName ? escapeHTML(dogName) + '，<br>' : ''}${caution ? '晚点再走吧。' : '出去走走？'}</h1>
-      <button data-start-gps>${icon('route')}随便走走 · GPS</button>
+      <button data-start-gps>${icon('route')}${caution ? 'GPS 记录' : '随便走走 · GPS'}</button>
     </div>
     <img src="art/adagio.webp" alt="">
   </section>
   <div class="routes">
-    ${top ? heroRouteCard(top, pool.length > 1) : '<div class="first-walk rain-rest"><h2>等雨停了再出发</h2><p>暂时没有确认过的有盖路线。可以先收藏一条下次想去的路。</p></div>'}
+    ${top ? heroRouteCard(top, pool.length > 1) : '<div class="first-walk">暂时没有可选路线</div>'}
     <button class="more-toggle" data-explore>探索更多路线 →</button>
   </div>
   <p class="footnote">新加坡 · 天气来自 NEA，路面温度为估算值。路线及设施请以现场标识为准。</p>`;
@@ -734,7 +753,7 @@ function openRoute(id, opts = {}) {
     tl.push(`<div class="tl-item ${wtr.length ? 'water' : ''}">
       <p class="tl-name">${p.name}</p>
       <p class="tl-meta">约 ${acc} 分钟 · ${p.type === 'park' ? '公园' : p.type === 'gate' ? '园门' : p.type === 'beach' ? '海边' : p.type === 'trail' ? '步道' : '街区'}</p>
-      ${wtr.map(x => `<p class="tl-note bowl">水碗 · ${x.name} — ${x.note}</p>`).join('')}
+      ${wtr.map(x => `<p class="tl-note ${x.bowl === 'confirmed' ? 'bowl' : ''}">${x.bowl === 'confirmed' ? '水碗' : '饮水提醒'} · ${x.name} — ${x.note}</p>`).join('')}
     </div>`);
   });
 
@@ -850,12 +869,12 @@ function weatherBlock(r) {
   const w = state.weather;
   if (!w) return `<div class="note-box info">${icon('info')}<span>没拿到天气，出门前看一眼天。</span></div>`;
   const wet = w.rainRisk > 0.5;
-  const hot = w.pavementC > 52;
+  const hot = pawRisk(w);
   const lines = [];
   lines.push(`两小时预报：${forecastText(w.forecast)}。路面温度约 ${Math.round(w.pavementC)}°C，仅供参考。`);
   if (wet) lines.push('可能有雨，留意天气变化。树荫不能替代有盖步道。');
-  if (hot) lines.push('路面可能很热，考虑晚些出门。');
-  return `<div class="note-box ${wet || hot ? 'caution' : 'info'}">${icon('info')}<span>${lines.join(' ')}</div>`;
+  if (hot) lines.push('路面可能烫脚，建议等路面降温后再出门。');
+  return `<div class="note-box ${wet || hot ? 'caution' : 'info'}">${icon('info')}<span>${lines.join(' ')}</span></div>`;
 }
 
 function closeSheet() {

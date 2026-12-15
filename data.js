@@ -214,7 +214,7 @@ const ROUTES = [
     loop: false,
     dogsAllowed: 'full',
     waypoints: ['napiergate', 'sbg', 'btgate'],
-    water: ['sbg'],
+    water: [],
     highlight: 'Tyersall 一带的雨树和棕榈，人少',
     caution: 'Learning Forest 高架步道和 boardwalk 禁狗，走地面路；Orchid Garden 也禁'
   },

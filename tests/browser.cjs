@@ -53,11 +53,19 @@ const path = require('node:path');
     await snap('preferences');
     await click('[data-ob-next]');
     await page.evaluate(() => {
+      state.preferences = [];
       state.weather = {area:'Tanglin',forecast:'Partly Cloudy', rainRisk:0.15, pavementC:38, airC:29, uv:3};
       state.wxState = 'ok';
       render();
     });
     await snap('today');
+    assert.match(await page.innerText('.hero-why'), /分钟/);
+    assert.deepEqual(await page.evaluate(() => {
+      state.filters.add('water');
+      const ids = filteredRoutes().map(r => r.id);
+      state.filters.clear();
+      return [ids.includes('r4'), ids.includes('r6'), Routes.fromRow({water:['sbg','dempsey']}).water];
+    }), [false,true,['dempsey']]);
     assert.match(await page.innerText('.walk-invite'),/Mochi/);
     assert.equal(await page.evaluate(() => requests),0);
     await click('[data-nav-this]');
@@ -146,6 +154,20 @@ const path = require('node:path');
       render();
     });
     assert.equal(await page.locator('[data-start-this]').count(), 0);
+    assert.match(await page.innerText('.hero-card'), /雨后备选/);
+    assert.doesNotMatch(await page.innerText('#wx'), /undefined/);
+    await snap('rain');
+    await click('.hero-cta');
+    await click('[data-close]');
+    await page.evaluate(() => {
+      state.weather = {area:'Tanglin',forecast:'Fair', rainRisk:0.03, pavementC:pavementC(32,10), airC:32, uv:10};
+      render();
+    });
+    assert.match(await page.innerText('#wx'), /48°.*烫脚/);
+    assert.equal(await page.locator('#wx .bad').count(),1);
+    assert.match(await page.innerText('.walk-invite'), /晚点再走/);
+    assert.equal(await page.locator('[data-start-this]').count(),0);
+    await snap('heat');
     await page.evaluate(async () => {
       account.user = {id:'A'}; await switchWalkOwner();
       await TrackStore.saveLocal({started_at:new Date().toISOString(),points:[]});
