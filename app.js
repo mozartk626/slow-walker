@@ -156,14 +156,14 @@ function renderWeather() {
     return;
   }
   if (state.wxState === 'error' || !w) {
-    el.innerHTML = `<span class="wx-dot warn"></span><span class="wx-body"><span class="wx-line">没拿到天气，这次没按天气排序</span><span class="wx-sub">路线按你选的心情和筛选条件排</span></span>`;
+    el.innerHTML = `<span class="wx-dot warn"></span><span class="wx-body"><span class="wx-line">天气暂时不可用，出发前留意路况</span></span>`;
     return;
   }
 
   const pawDanger = w.pavementC > 52;
   const dot = pawDanger ? 'bad' : w.rainRisk > 0.5 ? 'warn' : 'ok';
   const pronoun = dogPronoun();
-  const pawTxt = pawDanger ? `路面 ${Math.round(w.pavementC)}° 烫脚` : `路面 ${Math.round(w.pavementC)}°`;
+  const pawTxt = pawDanger ? `预计路面 ${Math.round(w.pavementC)}° 烫脚` : `预计路面 ${Math.round(w.pavementC)}°`;
   const hotNote = pawDanger ? ` · ${pronoun}的脚垫会不舒服` : '';
 
   el.innerHTML = `
@@ -308,9 +308,9 @@ function reasonFor(r) {
 
   if (w) {
     if (w.pavementC > 52 && r.shadePct >= 80) {
-      bits.push(`路面 ${Math.round(w.pavementC)}°，这条阴凉 ${r.shadePct}%`);
+      bits.push(`预计路面 ${Math.round(w.pavementC)}°，这条阴凉 ${r.shadePct}%`);
     } else if (w.pavementC > 52 && r.shadePct < 50) {
-      bits.push(`路面 ${Math.round(w.pavementC)}°，这条晒，晚点再走`);
+      bits.push(`预计路面 ${Math.round(w.pavementC)}°，这条晒，晚点再走`);
     } else if (w.rainRisk > 0.5 && r.covered) {
       bits.push(`可能会下雨，这条几乎全程有盖`);
     } else if (w.rainRisk > 0.5) {
@@ -401,6 +401,7 @@ function hereStripHTML() {
 
 function renderToday() {
   const list = filteredRoutes();
+  const dogName = journal.profile?.dog_name || localDogName();
   const pronoun = dogPronoun();
   const moodLabel = (m) => m.id === 'run' ? `让${pronoun}跑` : m.label;
 
@@ -414,8 +415,15 @@ function renderToday() {
   const mood = MOODS.find(m => m.id === state.mood);
   const heading = mood ? moodLabel(mood) : (state.weather ? '按天气推荐' : '先看看这几条');
   return `
+  <section class="walk-invite">
+    <div>
+      <h1>${dogName ? escapeHTML(dogName) + '，<br>出去走走？' : '一起出去<br>走走吧。'}</h1>
+      <button data-start-gps>${icon('route')}直接开始记录</button>
+    </div>
+    <img src="art/adagio.webp" alt="" fetchpriority="high">
+  </section>
   <div class="moods">
-    <h2>你的半小时到一小时</h2>
+    <h2>今天想怎么走？</h2>
     <div class="mood-grid">
       ${MOODS.map(m => `
         <button class="mood" data-mood="${m.id}" aria-pressed="${state.mood === m.id}">
@@ -461,18 +469,7 @@ function renderToday() {
     ${!list.length ? `<div class="empty">没有符合这些条件的路线。<br><button class="pick-next" data-reset>重新挑选</button></div>` : ''}
   </div>
 
-  <div class="start-walk-wrap">
-    <button class="start-walk secondary" data-start-gps>
-      <span class="sw-icon">${icon('route')}</span>
-      <span class="sw-main">
-        <b>不挑路线，随便走一圈</b>
-        <small>只开 GPS 记录，走完存成一条轨迹</small>
-      </span>
-      <span class="sw-go">开始</span>
-    </button>
-    ${hereStripHTML()}
-  </div>
-
+  ${hereStripHTML()}
   <p class="footnote">
     数据：NEA 两小时预报 / 实时气温 / UV，每 5 分钟更新一次。路线与时长是估算值，实地走一遍后修正。
     水碗标记需要人工确认，标为「确认」的是实地看过的；路线同理，没标「待实地确认」的才是实地核过的。
@@ -486,6 +483,21 @@ function renderCollection() {
   const offleash = ROUTES.filter(r => state.visited.has(r.id) && r.offleash).length;
   const dogName = (journal.profile && journal.profile.dog_name) || localDogName();
 
+  const title = dogName ? '和 ' + escapeHTML(dogName) + ' 的足迹' : '我们的足迹';
+  if (!total) {
+    const empty = !trackList.length && !journal.walks.length;
+    return `<div class="walk-intro"><h1>${title}</h1></div>
+      ${empty ? `<section class="first-walk">
+        <img src="art/adagio.webp" alt="">
+        <h2>从第一次散步开始</h2>
+        <p>出门时打开 GPS，回来就能在这里<br>看路线、距离和散步时长。</p>
+        <button class="ob-cta" data-start-gps>记录第一次散步</button>
+      </section>` : ''}
+      ${trackList.length ? trackListHTML() : ''}
+      ${journal.walks.length ? walkLogHTML() : ''}
+      <div class="section">${accountStripHTML()}</div>`;
+  }
+
   const badges = [
     { id: 'first', name: '第一次出门', desc: '走完任意一条路线', on: total >= 1 },
     { id: 'five', name: '五条路', desc: '走过 5 条不同的路线', on: total >= 5 },
@@ -496,12 +508,11 @@ function renderCollection() {
   ];
 
   return `
-  <div class="hero" style="aspect-ratio:16/9;margin-bottom:2px">
-    <img src="art/path.png" alt="" style="object-position:55% center">
+  <div class="walk-intro">
+    <h1>${title}</h1>
+    <p>一起走过 ${total} 条路线，沿途的发现都留在这里。</p>
   </div>
-  <div class="section" style="padding-top:18px">
-    <h2 class="page-title">${dogName}走过的地方</h2>
-    <p class="page-sub">每走完一条，这块地图就多一点。</p>
+  <div class="section">
     ${accountStripHTML()}
   </div>
 
@@ -531,7 +542,7 @@ function renderCollection() {
           <span class="visited-name">${r.title}</span>
           <span class="visited-meta">${r.walkMin} 分钟 · ${r.distanceKm} km</span>
         </article>`).join('')
-        || `<div class="empty-soft">你们还没一起走过这一带。去 Today 挑一条出发吧。</div>`}
+        || `<div class="empty-soft">你们还没一起走过这一带。去「散步」挑一条出发吧。</div>`}
     </div>
   </div>
 
@@ -787,7 +798,7 @@ function openRoute(id, opts = {}) {
     tl.push(`<div class="tl-item warnpt">
       <p class="tl-name">打车回</p>
       <p class="tl-meta">GrabPet · 约 ${Math.max(8, Math.round(r.distanceKm * 3))} 分钟</p>
-      <p class="tl-note">23 kg 属中大型犬，GrabPet 一般一次只载一只，叫车前确认车型。</p>
+      <p class="tl-note">叫车前，请确认车型可以搭载你的狗狗。</p>
     </div>`);
   }
 
@@ -913,6 +924,7 @@ function closeSheet() {
 /* ---------------- render ---------------- */
 function render() {
   const main = $('#main');
+  $('#wx').hidden = state.tab !== 'today';
   if (state.tab === 'today') {
     main.innerHTML = renderToday();
   } else if (state.tab === 'profile') {
@@ -1055,11 +1067,6 @@ function render() {
   renderWeather();
 }
 
-function clock() {
-  const d = new Date();
-  $('#clock').textContent = d.toLocaleTimeString('en-SG', { hour: '2-digit', minute: '2-digit', hour12: false });
-}
-
 $$('.tab').forEach(t => t.onclick = () => {
   state.tab = t.dataset.tab;
   render();
@@ -1075,10 +1082,9 @@ $('#sheet').addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
 
-clock();
-setInterval(clock, 30000);
 if (typeof applyHome === 'function') applyHome();
 render();
+if (typeof startOnboarding === 'function') startOnboarding();
 loadWeather();
 // 不主动要定位。只在用户点「开始走这条 / 随便走一圈」时，
 // 由 GPS 记录本身去要权限（那时候用户知道为什么要）。
@@ -1119,12 +1125,9 @@ if (typeof initAccount === 'function') {
       if (typeof Routes !== 'undefined') await Routes.refresh().catch(() => {});
       await loadTrackList().catch(() => {});
       render();
-      // 等第一帧画完再弹出 onboarding，避免白屏
-      if (typeof startOnboarding === 'function') setTimeout(startOnboarding, 400);
     })
     .catch(() => {
       loadTrackList().then(render).catch(() => render());
-      if (typeof startOnboarding === 'function') setTimeout(startOnboarding, 400);
     });
 } else {
   loadTrackList().then(render).catch(() => {});

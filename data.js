@@ -3,7 +3,7 @@
 // leashed medium-large dog plus sniffing overhead.
 
 // 默认家位置（onboarding 里用户确认后会覆盖 HOME 的 lat/lng/label）
-const HOME = { lat: 1.2955887, lng: 103.8290996, label: 'Jalan Mutiara' };
+const HOME = { lat: 1.2955887, lng: 103.8290996, label: '新加坡 · 示例路线', configured: false };
 
 /* 把用户确认过的家位置读回来，覆盖 HOME，并刷新顶部区域名 */
 function applyHome() {
@@ -12,7 +12,7 @@ function applyHome() {
     const lng = Number(localStorage.getItem('walk:home_lng'));
     const label = localStorage.getItem('walk:home');
     if (Number.isFinite(lat) && Number.isFinite(lng) && lat && lng) {
-      HOME.lat = lat; HOME.lng = lng;
+      HOME.lat = lat; HOME.lng = lng; HOME.configured = true;
     }
     if (label) HOME.label = label;
   } catch {}
@@ -23,7 +23,7 @@ function applyHome() {
 
 /* 顶部空间小，只留地名第一段 */
 function shortLabel(label) {
-  if (!label) return 'Jalan Mutiara';
+  if (!label) return '新加坡';
   return String(label).split(' · ')[0].split('（')[0].trim();
 }
 
@@ -98,7 +98,7 @@ function hereText() {
   return `离家 ${(d / 1000).toFixed(1)} 公里`;
 }
 
-const DOG = { name: 'Adagio', weightKg: 23, sex: 'female' };
+
 
 // mood = the thought you have before you leave. This is the primary filter.
 const MOODS = [

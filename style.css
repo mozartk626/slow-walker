@@ -1705,3 +1705,76 @@ small { font-size: 11.5px; }
 .pick-next { color: var(--ink-2); padding: 0 12px; border: 1px solid var(--line); background: var(--surface); border-radius: 24px; }
 .pick-next:active { background: var(--surface-2); }
 .empty .pick-next { margin-top: 12px; }
+
+/* Slow Walker · shared app surfaces */
+:root { --forest: #175447; --mint-paper: #e7f1e6; }
+@media (prefers-color-scheme: dark) {
+  :root { --forest: #a7dcc1; --mint-paper: #233c33; }
+}
+.wx[hidden] { display: none; }
+.brand { min-width: 0; letter-spacing: .08em; }
+.brand i, .ob-logo i { font: italic 1.32em var(--serif); color: var(--brick); text-transform: none; letter-spacing: 0; }
+#brand-area { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: var(--ink-2); }
+.topbar-account { flex-shrink: 0; width: 40px; height: 40px; }
+.topbar, .topbar.compact { padding-top: max(8px,env(safe-area-inset-top)); padding-bottom: 8px; }
+.wx { margin-top: 6px; padding: 7px 10px; }
+.walk-invite, .walk-intro {
+  margin: 12px 18px 0; padding: 18px;
+  border-radius: 22px; background: var(--mint-paper); color: var(--forest);
+  overflow-wrap: anywhere;
+}
+.walk-invite { display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 14px 18px; }
+.walk-invite > div { min-width: 0; flex: 1; }
+.walk-invite img { width: 48%; max-height: 122px; object-fit: contain; }
+.walk-invite h1, .walk-intro h1 { margin: 0; font: 700 24px/1.22 var(--font); letter-spacing: -.035em; }
+.walk-invite button {
+  display: inline-flex; align-items: center; gap: 6px; border: none; cursor: pointer;
+  background: #175447; color: white; border-radius: 24px; margin-top: 10px;
+  padding: 0 13px; min-height: 42px; font: 600 13px var(--font);
+}
+.walk-invite button svg { width: 17px; height: 17px; }
+.walk-intro { background: none; padding: 12px 2px 0; }
+.walk-intro p { color: var(--ink-2); margin: 7px 0 0; font-size: 14px; line-height: 1.6; }
+.walk-intro button { margin-top: 14px; }
+.dog-photo { border: 0; padding: 0; font: inherit; }
+.dog-card { background: var(--mint-paper); border: 0; border-radius: 20px; }
+.photo-empty { color: var(--ink-2); background: var(--surface); }
+.moods h2,.routes-head h3,.routes-head em { color: var(--ink-2); letter-spacing: 0; }
+.mood { min-height: 64px; padding: 8px 2px; }
+.mood .m-sub { display: none; }
+.mood .m-label { gap: 7px; }
+.mood svg { color: var(--forest); width: 20px; height: 20px; }
+.mood[aria-pressed=true] { border-color: var(--forest); background: var(--mint-paper); }
+.mood[aria-pressed=true] .m-label { color: var(--forest); }
+.filter-block { padding-top: 8px; }
+.time-options button, .filter-head, .pick-next { min-height: 42px; }
+.hero-cta, .ob-cta { background: #175447; color: #fff; box-shadow: none; }
+.hero-cta small { opacity: 1; }
+.onboarding { overflow-y: auto; overscroll-behavior: contain; }
+.ob-step { min-height: 100svh; }
+.ob-welcome .ob-art { height: auto; aspect-ratio: 1; width: 100%; border-radius: 0 0 32px 32px; }
+.ob-welcome .ob-body { padding-top: 22px; gap: 12px; flex: 1; justify-content: center; }
+.ob-logo { gap: 6px; color: var(--forest); }
+.ob-title { line-height: 1.3; font-weight: 600; font-size: clamp(24px, 7vw, 30px); color: var(--forest); overflow-wrap: anywhere; }
+.ob-skip { min-height: 44px; color: var(--ink-2); }
+.ob-form .ob-body { padding-top: max(44px, env(safe-area-inset-top)); }
+.ob-form .chip { min-height: 44px; min-width: 60px; }
+@media (max-width: 355px) {
+  .walk-invite img { width: 43%; }
+  .walk-invite button { padding: 0 9px; font-size: 12px; }
+  .walk-invite h1 { font-size: 21px; }
+}
+@media (max-height: 740px) {
+  .ob-welcome .ob-body { gap: 8px; padding-top: 14px; padding-bottom: 14px; }
+  .ob-welcome .ob-art { max-height: 49svh; }
+  .ob-welcome .ob-art img { object-position: center 32%; }
+}
+
+.first-walk {
+  margin: 22px 20px 0; padding: 32px 16px; text-align: center;
+  background: var(--mint-paper); border-radius: 24px;
+}
+.first-walk img { width: 65%; max-width: 210px; }
+.first-walk h2 { margin: 18px 0 8px; color: var(--forest); }
+.first-walk p { color: var(--ink-2); font-size: 14px; line-height: 1.7; }
+.first-walk button { padding-inline: 28px; border-radius: 30px; }

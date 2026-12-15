@@ -131,7 +131,7 @@ async function loadProfile() {
 }
 
 function localDogName() {
-  try { return localStorage.getItem('walk:dog_name') || DOG.name; } catch { return DOG.name; }
+  try { return localStorage.getItem('walk:dog_name') || ''; } catch { return ''; }
 }
 
 function localDogPronoun() {

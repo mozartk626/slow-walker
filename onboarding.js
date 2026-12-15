@@ -2,14 +2,11 @@
    首次打开或 localStorage walk:onboard !== 'done' 时弹出。
    不依赖登录：资料先存本地，登录后随 profile 同步。
 
-   流程：
-     欢迎 → 家在哪（自动猜 + 用户确认/自己改）→ 叫什么（自动判断她/他/它）→ 完成
+   流程：欢迎 → 常用出发地（可跳过）→ 狗狗的名字和称呼
 */
 
 (function () {
   const OB_KEY = 'walk:onboard';
-  const DEFAULT_HOME = { lat: 1.2955887, lng: 103.8290996, label: 'Jalan Mutiara' };
-
   function shouldShow() {
     try { return localStorage.getItem(OB_KEY) !== 'done'; } catch { return true; }
   }
@@ -28,48 +25,6 @@
     } catch {}
   }
 
-  /* ---------- 从名字猜性别 ---------- */
-  // 常见的母狗名（英文 / 中文）
-  const FEMALE = new Set([
-    'luna', 'bella', 'daisy', 'lucy', 'molly', 'sadie', 'chloe', 'maggie', 'rosie',
-    'lola', 'stella', 'ruby', 'coco', 'penny', 'sophie', 'willow', 'hazel',
-    'nina', 'maya', 'zoe', 'ellie', 'pippa', 'poppy', 'lily', 'ivy', 'ginger',
-    'pepper', 'honey', 'sugar', 'cookie', 'toffee', 'mocha', 'latte', 'muffin',
-    'princess', 'queen', 'lady', 'girl', 'she', 'her',
-    'adagio', 'aria', 'symphony', 'melody', 'harmony', 'sonata', 'vivace',
-    '娜娜', '妞妞', '豆豆', '妹妹', '花花', '公主', '糖糖', '布丁', '奶茶', '团子',
-    '圆圆', '安安', '可可', '露露', '咪咪', '贝贝', '姐姐', '囡囡'
-  ]);
-  // 常见的公狗名
-  const MALE = new Set([
-    'max', 'buddy', 'charlie', 'rocky', 'leo', 'duke', 'jack', 'toby', 'oliver',
-    'oscar', 'teddy', 'milo', 'cooper', 'bear', 'tucker', 'winston', 'louie',
-    'bruno', 'jax', 'zeus', 'apollo', 'atlas', 'thor', 'loki', 'rex', 'ace',
-    'bandit', 'buster', 'chester', 'diesel', 'gizmo', 'harley', 'jackson',
-    'king', 'kobe', 'mickey', 'peanut', 'puppy', 'rocco', 'ranger',
-    'sam', 'sammy', 'shadow', 'simba', 'sparky', 'tank', 'tyson', 'walter',
-    '旺财', '大黄', '小白', '黑豆', '虎子', '球球', '皮皮', '多多', '壮壮',
-    '弟弟', '哥哥', '老板', '将军', '土豆'
-  ]);
-
-  function guessSex(name) {
-    if (!name) return 'other';
-    const raw = String(name).trim().toLowerCase();
-    if (!raw) return 'other';
-    // 先整名匹配
-    if (FEMALE.has(raw)) return 'female';
-    if (MALE.has(raw)) return 'male';
-    // 中文名里带「妹」「妞」「妈」等
-    if (/[妞妹母女娃娘妃公主]$/.test(raw)) return 'female';
-    if (/[哥弟爷爸王虎仔]$/.test(raw)) return 'male';
-    // 英文名以 a / o 结尾的弱规则，只在前两条不中时用
-    if (/[a]$/.test(raw) && raw.length > 3) return 'female';
-    if (/[o]$/.test(raw) && raw.length > 3) return 'male';
-    return 'other';
-  }
-
-  const MARK = `<svg viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg"><g opacity=".97"><ellipse cx="34" cy="56" rx="9" ry="13" fill="currentColor" transform="rotate(-14 34 56)"/><circle cx="29" cy="36" r="3.1" fill="currentColor"/><circle cx="35.5" cy="33.5" r="3.4" fill="currentColor"/><circle cx="42" cy="33.5" r="3.2" fill="currentColor"/><circle cx="47.5" cy="36.5" r="2.6" fill="currentColor"/></g><g opacity=".62"><ellipse cx="63" cy="40" rx="8" ry="11.5" fill="currentColor" transform="rotate(10 63 40)"/><circle cx="58" cy="23" r="2.7" fill="currentColor"/><circle cx="63.5" cy="20.5" r="3" fill="currentColor"/><circle cx="69" cy="21" r="2.8" fill="currentColor"/><circle cx="73.5" cy="24" r="2.3" fill="currentColor"/></g></svg>`;
-
   function obRoot() {
     let el = document.getElementById('onboarding');
     if (!el) {
@@ -85,25 +40,20 @@
   function renderWelcome() {
     obRoot().innerHTML = `
       <div class="ob-step ob-welcome">
-        <div class="ob-art"><img src="art/hero.png" alt="" style="object-position:70% center"></div>
+        <div class="ob-art"><img src="art/welcome.webp" alt="Adagio 在树荫下追着一只小黄蝶"></div>
         <div class="ob-body">
-          <div class="ob-logo"><span class="ob-mark">${MARK}</span><b>Slow Walker</b></div>
-          <h1 class="ob-title">走得慢一点，<br><em>才能听见自己</em>。</h1>
-          <p class="ob-sub">这半小时不是任务，是你留给自己的。走多慢都行，走完记一句给今天的自己。</p>
-          <div class="ob-facts">
-            <span>天气 · 路面温度</span>
-            <span>半小时到一小时路线</span>
-            <span>GPS 记录 · 足迹</span>
-          </div>
-          <button class="ob-cta" data-ob-next>开始设置</button>
-          <button class="ob-skip" data-ob-skip>跳过，以后再说</button>
+          <div class="ob-logo">Slow <i>Walker</i></div>
+          <h1 class="ob-title">今天，跟着鼻子走。</h1>
+          <p class="ob-sub">我是 Adagio。散步时，我总想多闻一会儿。你和狗狗呢？挑一条路，记下你们今天的小发现。</p>
+          <button class="ob-cta" data-ob-next>设置我的散步偏好</button>
+          <button class="ob-skip" data-ob-skip>先看看新加坡的路线</button>
         </div>
       </div>`;
     $('[data-ob-next]', obRoot()).onclick = renderHome;
     $('[data-ob-skip]', obRoot()).onclick = close;
   }
 
-  /* ---------- 2. 家在哪（自动猜 + 用户确认） ---------- */
+  /* ---------- 2. 选择出发地 ---------- */
   function renderHome() {
     const savedLabel = (() => { try { return localStorage.getItem('walk:home') || ''; } catch { return ''; } })();
     const savedLat = Number(localStorage.getItem('walk:home_lat'));
@@ -113,13 +63,13 @@
       <div class="ob-step ob-form">
         <div class="ob-body">
           <p class="ob-step-label">Step 1 / 2</p>
-          <h2 class="ob-title">你家在哪一带？</h2>
-          <p class="ob-sub">用来算路线离你多远、天气按哪个区报。先按 River Valley 一带算，想换成自己家可以点下面的按钮 —— 那时候才会问你要定位。</p>
+          <h2 class="ob-title">通常从哪里出发？</h2>
+          <p class="ob-sub">选一个常去的街区或公园，方便查看新加坡天气和路线距离。无需填写住址。</p>
 
           <div class="ob-home-box">
             <div class="ob-home-state" id="ob-home-state">
               <span class="ob-home-dot"></span>
-              <span>Jalan Mutiara</span>
+              <span>选择出发地</span>
             </div>
             <div class="ob-home-actions" id="ob-home-actions"></div>
             <div class="ob-home-search" id="ob-home-search" hidden>
@@ -129,6 +79,7 @@
           </div>
 
           <button class="ob-cta" data-ob-next>就用这里，继续</button>
+          <button class="ob-skip" data-ob-later>暂不设置地点</button>
         </div>
       </div>`;
 
@@ -139,6 +90,12 @@
     const resultsEl = document.getElementById('ob-home-results');
     const nextBtn = $('[data-ob-next]', obRoot());
 
+    $('[data-ob-later]', obRoot()).onclick = renderName;
+    nextBtn.onclick = () => {
+      if (!home) return;
+      saveLocal({ home_label: home.label, home_lat: home.lat, home_lng: home.lng });
+      renderName();
+    };
     let home = null;   // 用户确认过的位置
 
     /* 把状态行画成「已选 / 待确认」 */
@@ -207,18 +164,17 @@
     });
 
     /* 已经存过就不再问，直接显示并允许改 */
-    if (savedLabel) {
+    if (savedLabel && savedLat && savedLng) {
       confirm(savedLabel, Number.isFinite(savedLat) ? savedLat : null, Number.isFinite(savedLng) ? savedLng : null);
       return;
     }
 
-    /* 第一次：先给默认位置，不主动要定位权限。
-       想换成自己家，用户点「用我现在的位置」或自己搜 —— 那时候再要权限。 */
-    paint(DEFAULT_HOME.label, 'pending');
+    // 只有点「用我现在的位置」才请求权限。
+    paint('选择出发地', 'pending');
     actionsEl.innerHTML = `
       ${navigator.geolocation ? `<button type="button" class="ob-home-change" data-ob-locate>用我现在的位置</button>` : ''}
       <button type="button" class="ob-home-change" data-ob-search>自己填一个</button>`;
-    nextBtn.disabled = false;
+    nextBtn.disabled = true;
 
     const locateBtn = $('[data-ob-locate]', actionsEl);
     if (locateBtn) locateBtn.onclick = () => {
@@ -246,12 +202,12 @@
         },
         () => {
           // 拒绝了就退回默认位置，不报错、不拦路
-          paint(`${DEFAULT_HOME.label}（没拿到位置，先按这个算）`, 'warn');
+          paint('暂时无法定位，可以搜索街区或跳过', 'warn');
           actionsEl.innerHTML = `
             <button type="button" class="ob-home-change" data-ob-search>自己填一个</button>`;
           const s2 = $('[data-ob-search]', actionsEl);
           if (s2) s2.onclick = openSearch;
-          nextBtn.disabled = false;
+          nextBtn.disabled = true;
         },
         { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 }
       );
@@ -260,89 +216,43 @@
     const searchBtn = $('[data-ob-search]', actionsEl);
     if (searchBtn) searchBtn.onclick = openSearch;
 
-    nextBtn.onclick = () => {
-      if (!home) return;
-      saveLocal({ home_label: home.label, home_lat: home.lat, home_lng: home.lng });
-      renderName();
-    };
-
-    // 允许点状态行本身也可以改
     stateEl.onclick = () => { if (!searchEl.hidden) return; openSearch(); };
   }
 
-  /* ---------- 3. 叫什么（自动判断代词） ---------- */
+  /* ---------- 3. 名字和称呼 ---------- */
   function renderName() {
     const saved = (() => { try { return localStorage.getItem('walk:dog_name') || ''; } catch { return ''; } })();
     obRoot().innerHTML = `
       <div class="ob-step ob-form">
         <div class="ob-body">
           <p class="ob-step-label">Step 2 / 2</p>
-          <h2 class="ob-title">她叫什么？</h2>
-          <p class="ob-sub">填名字就好，我们会自动用「她 / 他 / 它」来称呼。猜错了下面可以改。</p>
-          <label class="field" style="margin-top:8px">
-            <span>名字</span>
-            <input id="ob-name" type="text" value="${escapeHTML(saved)}" placeholder="例如 Adagio" autofocus>
+          <h2 class="ob-title">你的狗狗叫什么？</h2>
+          <p class="ob-sub">名字会出现在散步邀请和足迹里。也可以以后再填。</p>
+          <label class="field"><span>名字（选填）</span>
+            <input id="ob-name" type="text" maxlength="36" value="${escapeHTML(saved)}" placeholder="狗狗的名字">
           </label>
-          <div class="ob-sex-hint" id="ob-sex-hint"></div>
-          <button class="ob-cta" data-ob-next>继续</button>
+          <div class="chip-row" role="group" aria-label="怎么称呼狗狗">
+            ${[['other','它'],['female','她'],['male','他']].map(([key,label]) =>
+              `<button class="chip" data-pick="${key}">${label}</button>`).join('')}
+          </div>
+          <button class="ob-cta" data-ob-next>开始挑路线</button>
         </div>
       </div>`;
-
-    const input = document.getElementById('ob-name');
-    const hint = document.getElementById('ob-sex-hint');
-    let chosen = null;   // 用户手动改过就用这个
-
-    const pronounOf = (sex) => sex === 'female' ? '她' : sex === 'male' ? '他' : '它';
-
-    const updateHint = () => {
-      const name = (input.value || '').trim();
-      const sex = chosen || guessSex(name);
-      const p = pronounOf(sex);
-      const label = sex === 'female' ? '女孩' : sex === 'male' ? '男孩' : '不分性别';
-      hint.innerHTML = `
-        <span class="ob-sex-now">用「${p}」称呼${name ? ' · ' + label : ''}</span>
-        <span class="ob-sex-alt">
-          ${sex !== 'female' ? '<button type="button" data-pick="female">改成她</button>' : ''}
-          ${sex !== 'male' ? '<button type="button" data-pick="male">改成他</button>' : ''}
-          ${sex !== 'other' ? '<button type="button" data-pick="other">用「它」</button>' : ''}
-        </span>`;
-      $$('[data-pick]', hint).forEach(b => {
-        b.onclick = () => { chosen = b.dataset.pick; updateHint(); };
-      });
-    };
-
-    if (input) {
-      input.addEventListener('input', () => { chosen = null; updateHint(); });
-      setTimeout(() => { input.focus(); }, 50);
+    let sex = localStorage.getItem('walk:dog_sex') || 'other';
+    const buttons = $$('[data-pick]', obRoot());
+    function select(value) {
+      sex = value;
+      buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pick === sex)));
     }
-    updateHint();
-
+    buttons.forEach(b => b.onclick = () => select(b.dataset.pick));
+    select(sex);
     $('[data-ob-next]', obRoot()).onclick = () => {
-      const name = (input && input.value.trim()) || saved || 'Adagio';
-      const sex = chosen || guessSex(name);
+      const name = $('#ob-name', obRoot()).value.trim();
       saveLocal({ dog_name: name, dog_sex: sex });
-      renderDone(name, sex);
-    };
-  }
-
-  /* ---------- 4. 完成 ---------- */
-  function renderDone(name, sex) {
-    const pronoun = sex === 'female' ? '她' : sex === 'male' ? '他' : '它';
-    obRoot().innerHTML = `
-      <div class="ob-step ob-done">
-        <div class="ob-done-art"><img src="art/seated.png" alt="" style="object-position:center 25%"></div>
-        <div class="ob-body">
-          <div class="ob-mark" style="width:64px;height:64px;background:#FFFDFA">${MARK}</div>
-          <h2 class="ob-title">好了，<br>带 ${escapeHTML(name)} 去散步吧。</h2>
-          <p class="ob-sub">走得慢不是效率低 —— 是你把这段时间，留给了自己和${pronoun}。</p>
-          <button class="ob-cta" data-ob-finish>进入 Slow Walker</button>
-        </div>
-      </div>`;
-    $('[data-ob-finish]', obRoot()).onclick = () => {
-      setDone();
       close();
-      if (typeof applyHome === 'function') applyHome();
-      if (typeof render === 'function') render();
+      applyHome();
+      render();
+      loadWeather();
     };
   }
 
@@ -370,7 +280,4 @@
     startOnboarding();
   };
 
-  // 暴露给外部复用
-  window.guessDogSex = guessSex;
-  window.DEFAULT_HOME = DEFAULT_HOME;
 })();

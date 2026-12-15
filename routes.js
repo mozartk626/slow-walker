@@ -280,6 +280,7 @@ function routeHomeKm(r) {
 
 /* 「离家 1.2 km」/「家门口」/ null（算不出） */
 function homeDistText(r) {
+  if (!HOME.configured) return null;
   const km = routeHomeKm(r);
   if (km == null) return null;
   if (km < 0.45) return '家门口';

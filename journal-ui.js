@@ -161,7 +161,7 @@ function ageLabel(v) {
   return m ? `${y} 岁 ${m} 个月` : `${y} 岁`;
 }
 
-/* 资料页里「家的位置」编辑器：搜地名 → 用户点选 → 存本地并刷新顶部 */
+/* 资料页里「常用出发地」编辑器：搜地名 → 用户点选 → 存本地并刷新顶部 */
 function bindHomeEditor() {
   const btn = $('[data-edit-home]');
   const box = $('#p-home-search');
@@ -236,31 +236,22 @@ function renderProfile() {
   const owner = photoURL(p.avatar_path);
 
   return `
-  <div class="hero" style="aspect-ratio:4/3;max-height:260px">
-    <img src="art/seated.png" alt="" style="object-position:center 30%">
+  <div class="walk-intro">
+    <h1>我们</h1>
+    <p>在这里记下狗狗的名字、生日和小习惯。</p>
   </div>
-  <div class="section" style="padding-top:18px">
-    <h2 style="margin:0;font-family:var(--serif);font-size:26px;font-weight:400;letter-spacing:-.01em">我，和${pronoun}</h2>
-    <p style="margin:6px 0 0;font-size:13px;color:var(--ink-2)">每天那半小时，是我们两个的。</p>
-  </div>
-
-  ${!signedIn ? `
-  <div class="section">
-    <div class="note-box info">${icon('info')}<span>现在填的资料会先存在这台手机上。登录之后会自动同步到云端，换手机也不会丢。</span></div>
-  </div>` : ''}
-
   <div class="section">
     <div class="dog-card">
-      <div class="dog-photo" data-dog-photo>
+      <button class="dog-photo" data-dog-photo aria-label="更换狗狗照片">
         ${avatar ? `<img src="${avatar}" alt="${pronoun}的照片" style="object-position:center 25%">` : `
           <div class="photo-empty">
             ${icon('paw')}
-            <span>加一张照片</span>
+            <span>${signedIn ? '添加照片' : '登录加照片'}</span>
           </div>`}
-      </div>
+      </button>
       <div class="dog-meta">
-        <p class="dog-name">${p.dog_name || localDogName()}</p>
-        <p class="dog-sub">${[p.dog_breed, p.dog_weight ? p.dog_weight + ' kg' : '', p.dog_sex === 'female' ? '女孩' : p.dog_sex === 'male' ? '男孩' : ''].filter(Boolean).join(' · ') || '点下面补上资料'}</p>
+        <p class="dog-name">${escapeHTML(p.dog_name || localDogName() || '我的狗狗')}</p>
+        <p class="dog-sub">${[escapeHTML(p.dog_breed || ''), p.dog_weight ? p.dog_weight + ' kg' : '', p.dog_sex === 'female' ? '女孩' : p.dog_sex === 'male' ? '男孩' : ''].filter(Boolean).join(' · ') || '点下面补上资料'}</p>
         ${p.bio ? `<p class="dog-bio">${escapeHTML(p.bio)}</p>` : ''}
       </div>
     </div>
@@ -315,12 +306,12 @@ function renderProfile() {
   </div>
 
   <div class="section">
-    <h3>家的位置</h3>
+    <h3>常用出发地</h3>
     <p style="margin:0 0 10px;font-size:13px;color:var(--ink-2)">用来算路线离你多远、天气按哪个区报。随时可以改。</p>
     <div class="ob-home-box">
       <div class="ob-home-state">
         <span class="ob-home-dot ok"></span>
-        <span id="p-home-label">${escapeHTML(localStorage.getItem('walk:home') || 'Jalan Mutiara')}</span>
+        <span id="p-home-label">${escapeHTML(localStorage.getItem('walk:home') || '尚未设置，默认显示新加坡示例区域')}</span>
       </div>
       <div class="ob-home-actions">
         <button type="button" class="ob-home-change" data-edit-home>改一下位置</button>
@@ -393,7 +384,7 @@ function bindProfile() {
     birthEl.onchange = () => { ageEl.textContent = ageLabel(birthEl.value); };
   }
 
-  // 家的位置：自己改
+  // 常用出发地：自己改
   bindHomeEditor();
 
   const saveBtn = $('[data-save-profile]');
