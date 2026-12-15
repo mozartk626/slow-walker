@@ -63,6 +63,8 @@ async function compressImage(file, maxSide = 1600, quality = 0.82) {
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#FFFAF4';
+  ctx.fillRect(0, 0, width, height);
   ctx.drawImage(bitmap, 0, 0, width, height);
   bitmap.close && bitmap.close();
 
@@ -74,28 +76,31 @@ async function compressImage(file, maxSide = 1600, quality = 0.82) {
 /* ---------------- 读取 ---------------- */
 async function loadWalks() {
   if (!account.sb || !account.user) { journal.walks = []; return; }
+  const owner = walkOwner();
   const { data, error } = await account.sb
     .from('walks')
-    .select('*')
+    .select('*').eq('user_id', owner)
     .order('walked_on', { ascending: false })
     .order('created_at', { ascending: false })
     .limit(200);
   if (error) { console.warn('loadWalks', error.message); return; }
+  if (owner !== walkOwner()) return;
   journal.walks = data || [];
   journal.loaded = true;
 }
 
 async function loadProfile() {
+  const owner = walkOwner();
   // 未登录时，从 localStorage 组装一份本地 profile，让整站共用 journal.profile
   if (!account.sb || !account.user) {
     try {
       journal.profile = {
-        dog_name: localStorage.getItem('walk:dog_name') || '',
-        dog_sex: localStorage.getItem('walk:dog_sex') || 'other',
-        dog_breed: localStorage.getItem('walk:dog_breed') || '',
-        dog_weight: Number(localStorage.getItem('walk:dog_weight')) || null,
-        dog_birth: localStorage.getItem('walk:dog_birth') || null,
-        bio: localStorage.getItem('walk:dog_bio') || ''
+        dog_name: walkStorage.getItem('walk:dog_name') || '',
+        dog_sex: walkStorage.getItem('walk:dog_sex') || 'other',
+        dog_breed: walkStorage.getItem('walk:dog_breed') || '',
+        dog_weight: Number(walkStorage.getItem('walk:dog_weight')) || null,
+        dog_birth: walkStorage.getItem('walk:dog_birth') || null,
+        bio: walkStorage.getItem('walk:dog_bio') || ''
       };
     } catch {
       journal.profile = null;
@@ -108,35 +113,36 @@ async function loadProfile() {
     .eq('id', account.user.id)
     .maybeSingle();
   if (error) { console.warn('loadProfile', error.message); return; }
+  if (owner !== walkOwner()) return;
   journal.profile = data || null;
   // 本机存过生日但云端还没有这一列时，用本地值补上
   try {
-    const lb = localStorage.getItem('walk:dog_birth');
+    const lb = walkStorage.getItem('walk:dog_birth');
     if (lb && journal.profile && !journal.profile.dog_birth) journal.profile.dog_birth = lb;
   } catch {}
   // 本地也保留一份，供未登录 / pronoun 使用
   if (journal.profile && journal.profile.dog_sex) {
-    try { localStorage.setItem('walk:dog_sex', journal.profile.dog_sex); } catch {}
+    try { walkStorage.setItem('walk:dog_sex', journal.profile.dog_sex); } catch {}
   }
   if (journal.profile && journal.profile.dog_name) {
-    try { localStorage.setItem('walk:dog_name', journal.profile.dog_name); } catch {}
+    try { walkStorage.setItem('walk:dog_name', journal.profile.dog_name); } catch {}
   }
   if (journal.profile && journal.profile.dog_birth) {
     const b = journal.profile.dog_birth;
     const iso = (b instanceof Date)
       ? `${b.getFullYear()}-${String(b.getMonth() + 1).padStart(2, '0')}-${String(b.getDate()).padStart(2, '0')}`
       : String(b).slice(0, 10);
-    try { localStorage.setItem('walk:dog_birth', iso); } catch {}
+    try { walkStorage.setItem('walk:dog_birth', iso); } catch {}
   }
 }
 
 function localDogName() {
-  try { return localStorage.getItem('walk:dog_name') || ''; } catch { return ''; }
+  try { return walkStorage.getItem('walk:dog_name') || ''; } catch { return ''; }
 }
 
 function localDogPronoun() {
   try {
-    const s = localStorage.getItem('walk:dog_sex');
+    const s = walkStorage.getItem('walk:dog_sex');
     return s === 'female' ? '她' : s === 'male' ? '他' : '它';
   } catch { return '它'; }
 }
@@ -233,6 +239,7 @@ async function removePhoto(path) {
 async function addSpot({ routeId, name, kind, note, file, shared }) {
   if (!account.sb || !account.user) throw new Error('先登录才能标记。');
   let path = null;
+  if (file && !shared) throw new Error('私人照片请在散步时拍摄，保存在本机。');
   if (file) path = await uploadPhoto(file, 'spot');
 
   const row = {
@@ -242,7 +249,7 @@ async function addSpot({ routeId, name, kind, note, file, shared }) {
     kind: kind || 'photo',
     note: note || null,
     photo_path: path,
-    shared: shared !== false
+    shared: shared === true
   };
   const { data, error } = await account.sb.from('spots').insert(row).select().single();
   if (error) {
@@ -265,10 +272,13 @@ async function deleteSpot(id) {
 
 /* ---------------- 汇总 ---------------- */
 function walkStats() {
-  const w = journal.walks || [];
+  const tracks = trackList.map(t => ({
+    route_id: t.route_id, minutes: t.minutes, walked_on: isoDate(new Date(t.started_at))
+  }));
+  const w = [...tracks, ...journal.walks.filter(w => !w.track_id)];
   const totalMin = w.reduce((a, x) => a + (x.minutes || 0), 0);
   const days = new Set(w.map(x => x.walked_on));
-  const routes = new Set(w.map(x => x.route_id));
+  const routes = new Set(w.map(x => x.route_id).filter(Boolean));
 
   // 连续天数
   let streak = 0;

@@ -60,7 +60,9 @@ const TrackStore = (() => {
   async function saveLocal(rec) {
     const id = rec.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const row = {
-      id,
+      draft: !!rec.draft, elapsed: rec.elapsed || 0,
+      id, owner: rec.owner || walkOwner(),
+      photos: rec.photos || [],
       route_id: rec.route_id || null,
       started_at: rec.started_at,
       ended_at: rec.ended_at || null,
@@ -70,7 +72,7 @@ const TrackStore = (() => {
       note: rec.note || null,
       mood: rec.mood || null,
       weather: rec.weather || null,
-      points: (rec.points || []).map(p => ({ lat: p.lat, lng: p.lng, at: p.at })),
+      points: (rec.points || []).map(p => ({ lat: p.lat, lng: p.lng, at: p.at, segmentStart: !!p.segmentStart })),
       syncedTrackId: rec.syncedTrackId || null,
       savedAt: Date.now()
     };
@@ -87,20 +89,17 @@ const TrackStore = (() => {
 
   /* ---------- 读 ---------- */
   async function getLocal(id) {
-    return tx('readonly', s => s.get(id));
+    const row = await tx('readonly', s => s.get(id));
+    return row?.owner === walkOwner() ? row : null;
   }
 
   async function listLocal() {
     const all = await tx('readonly', s => s.getAll());
-    return (all || []).sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
+    return (all || []).filter(r => r.owner === walkOwner() && !r.draft).sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
   }
 
   async function deleteLocal(id) {
-    await tx('readwrite', s => s.delete(id));
-  }
-
-  async function clearAll() {
-    await tx('readwrite', s => s.clear());
+    if (await getLocal(id)) await tx('readwrite', s => s.delete(id));
   }
 
   /* ---------- 合并云端 + 本地 ---------- */
@@ -112,6 +111,7 @@ const TrackStore = (() => {
         const { data, error } = await account.sb
           .from('tracks')
           .select('id,route_id,started_at,ended_at,minutes,distance_m,point_count,mood,weather,note')
+          .eq('user_id', account.user.id).not('ended_at', 'is', null)
           .order('started_at', { ascending: false })
           .limit(200);
         if (!error) cloud = (data || []).map(t => ({
@@ -141,6 +141,7 @@ const TrackStore = (() => {
         note: t.note,
         uid: t.id,
         source: 'local',
+        syncedTrackId: t.syncedTrackId, photos: t.photos,
         synced: !!t.syncedTrackId,
         points: t.points
       }));
@@ -150,6 +151,10 @@ const TrackStore = (() => {
 
     // 本地里已经同步过的，云端也有，只保留云端那份，避免重复
     const cloudIds = new Set(cloud.map(c => String(c.id)));
+    for (const t of cloud) {
+      const copy = local.find(l => String(l.syncedTrackId) === String(t.id));
+      if (copy) { t.photos = copy.photos; t.localId = copy.localId; t.points = copy.points; }
+    }
     const localOnly = local.filter(l => !l.syncedTrackId || !cloudIds.has(String(l.syncedTrackId)));
 
     return [...cloud, ...localOnly].sort((a, b) =>
@@ -160,8 +165,8 @@ const TrackStore = (() => {
   /* ---------- 取某一条的逐点 ---------- */
   async function pointsOf(rec) {
     if (!rec) return [];
-    if (rec.source === 'local' && Array.isArray(rec.points) && rec.points.length) {
-      return rec.points.map((p, i) => ({ seq: i, lat: p.lat, lng: p.lng, at: p.at }));
+    if (Array.isArray(rec.points) && rec.points.length) {
+      return rec.points.map((p, i) => ({ seq: i, lat: p.lat, lng: p.lng, at: p.at, segmentStart: !!p.segmentStart }));
     }
     if (typeof loadTrackPoints === 'function' && rec.id != null) {
       return loadTrackPoints(rec.id).catch(() => []);
@@ -170,18 +175,21 @@ const TrackStore = (() => {
   }
 
   /* ---------- 同步本地到云端 ---------- */
-  async function syncToCloud() {
+  async function syncToCloud(onlyId = null) {
+    const owner = walkOwner();
     if (typeof account === 'undefined' || !account.sb || !account.user) {
       throw new Error('先登录才能同步到云端。');
     }
     const rows = await listLocal();
-    const pending = rows.filter(r => !r.syncedTrackId);
+    const pending = rows.filter(r => !r.syncedTrackId && (!onlyId || r.id === onlyId));
     let done = 0, failed = 0;
 
     for (const r of pending) {
+      if (owner !== walkOwner()) break;
+      let inserted;
       try {
         const { data, error } = await account.sb.from('tracks').insert({
-          user_id: account.user.id,
+          user_id: owner,
           route_id: r.route_id,
           started_at: r.started_at,
           ended_at: r.ended_at,
@@ -194,13 +202,13 @@ const TrackStore = (() => {
         }).select().single();
         if (error) throw error;
 
-        const tid = data.id;
+        const tid = inserted = data.id;
         const pts = r.points || [];
         // 分批写点，避免单次请求过大
         for (let i = 0; i < pts.length; i += 200) {
           const chunk = pts.slice(i, i + 200).map((p, j) => ({
             track_id: tid,
-            user_id: account.user.id,
+            user_id: owner,
             seq: i + j,
             lat: p.lat,
             lng: p.lng,
@@ -213,6 +221,7 @@ const TrackStore = (() => {
         await markSynced(r.id, tid);
         done++;
       } catch (e) {
+        if (inserted) await account.sb.from('tracks').delete().eq('id', inserted).eq('user_id', owner).then(()=>{},()=>{});
         console.warn('sync one', e && e.message);
         failed++;
       }
@@ -228,7 +237,7 @@ const TrackStore = (() => {
   }
 
   return {
-    saveLocal, markSynced, getLocal, listLocal, deleteLocal, clearAll,
+    saveLocal, markSynced, getLocal, listLocal, deleteLocal,
     listAll, pointsOf, syncToCloud, pendingCount
   };
 })();

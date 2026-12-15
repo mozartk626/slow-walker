@@ -1,0 +1,162 @@
+// Run from the repo root with playwright-core and Chromium installed.
+// All browser requests are intercepted. The test never touches a live account.
+const {chromium} = require('playwright-core');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+  try {
+    const page = await browser.newPage({viewport:{width:390,height:844}});
+    page.setDefaultTimeout(3500);
+    const errors = [];
+    page.on('pageerror', e => { console.error(e); errors.push(e.message); });
+    await page.route('**/*', route => {
+      const u = new URL(route.request().url());
+      if (u.host !== 'walk.test') return route.abort();
+      return route.fulfill({path:path.join(process.cwd(),u.pathname)});
+    });
+    await page.addInitScript(() => {
+      window.requests = 0;
+      window.open = url => { window.navigationURL = url; };
+      navigator.permissions.query = async () => ({state:'prompt'});
+      navigator.geolocation.getCurrentPosition = (ok, fail) => {
+        window.requests++;
+        if (window.allow) ok({coords:{latitude:1.2968,longitude:103.8272}});
+        else fail({code:1});
+      };
+      navigator.geolocation.watchPosition = (ok, fail) => {
+        window.requests++;
+        if (window.allow) window.position = ok;
+        else setTimeout(() => fail({code:1}), 40);
+        return 1;
+      };
+    });
+    const click = s => page.click(s);
+    const snap = async name => {
+      await page.waitForTimeout(380);
+      if (process.env.PREVIEW) await page.screenshot({path:path.join(process.env.PREVIEW,name+'.png')});
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+        [...document.images].filter(i => i.hasAttribute("src")).every(i => i.naturalWidth > 0)), name);
+    };
+    await page.goto('https://walk.test/index.html');
+    await snap('welcome');
+    await click('[data-ob-next]');
+    await page.fill('#ob-name','Mochi');
+    await snap('name');
+    await click('[data-ob-next]');
+    await click('[data-pref=green]');
+    await click('[data-pref=short]');
+    await click('[data-ob-back]');
+    assert.equal(await page.inputValue('#ob-name'),'Mochi');
+    await click('[data-ob-next]');
+    await snap('preferences');
+    await click('[data-ob-next]');
+    await page.evaluate(() => {
+      state.weather = {area:'Tanglin',forecast:'Partly Cloudy', rainRisk:0.15, pavementC:38, airC:29, uv:3};
+      state.wxState = 'ok';
+      render();
+    });
+    await snap('today');
+    assert.match(await page.innerText('.walk-invite'),/Mochi/);
+    assert.equal(await page.evaluate(() => requests),0);
+    await click('[data-nav-this]');
+    assert(!/origin=/.test(await page.evaluate(() => navigationURL)));
+    await click('[data-fav]');
+    await click('[data-explore]');
+    await click('[data-saved]');
+    assert.equal(await page.locator('.rcard').count(),1);
+    await click('[data-saved]');
+    await click('[data-near]');
+    assert.match(await page.innerText('.near-note'),/无法定位/);
+    await page.evaluate(() => { window.allow = true; });
+    await click('[data-near]');
+    await click('[data-map]');
+    await snap('explore');
+    await click('[data-map]');
+    await click('[data-minutes="40"]');
+    await click('.filter-head');
+    await click('[data-filter=offleash]');
+    assert.equal(await page.locator('.rcard').count(),3);
+    await click('[data-mood=rain]');
+    assert.equal(await page.locator('.rcard').count(),0);
+    await click('[data-reset]');
+    await click('.rcard');
+    await snap('route');
+    await click('[data-close]');
+    await click('[data-tab=today]');
+    await page.evaluate(() => { window.allow = false; });
+    await click('[data-start-gps]');
+    await click('[data-gps-close]');
+    assert.deepEqual(await page.evaluate(async () => [GPS.active,(await TrackStore.listLocal()).length]),[false,0]);
+    await page.evaluate(() => { window.allow = true; });
+    await click('[data-start-this]');
+    await page.waitForFunction(() => !!window.position);
+    await page.evaluate(() => {
+      for (let i=0;i<5;i++) position({coords:{latitude:1.3+i*.0001,longitude:103.8+[0,0.00003,0.00016,0.00015,0.00023][i],accuracy:5},timestamp:Date.now()+i});
+    });
+    await page.setInputFiles('[data-gps-file]','art/hello.webp');
+    await page.waitForFunction(() => GPS.photos.length === 1);
+    await click('[data-pause]');
+    await snap('record');
+    assert(await page.evaluate(() => GPS.paused && GPS.watchId == null));
+    await page.reload();
+    await click('[data-resume]');
+    await page.waitForFunction(() => GPS.active && GPS.paused);
+    assert.equal(await page.evaluate(() => GPS.points.length),5);
+    await page.evaluate(() => { window.allow = true; });
+    await click('[data-pause]');
+    await page.evaluate(() => position({coords:{latitude:1.30051,longitude:103.8005,accuracy:5},timestamp:Date.now()}));
+    assert(await page.evaluate(() => GPS.distanceM < 60));
+    await page.keyboard.press('Escape');
+    await page.fill('#gps-title','今天遇到一只小黄蝶。');
+    await click('[data-gps-done]');
+    await page.waitForSelector('.diary-photos img');
+    await snap('summary');
+    assert.equal(await page.locator('.offline-track').count(),1);
+    await click('[data-postcard]');
+    await page.waitForSelector('.postcard img');
+    assert((await page.getAttribute('.postcard a','href')).startsWith('data:image/png'));
+    await snap('postcard');
+    if (process.env.PREVIEW) await page.locator('.postcard img').screenshot({path:path.join(process.env.PREVIEW,'card.png')});
+    await click('.sheet-head [data-close]');
+    await click('[data-tab=profile]');
+    await snap('journal');
+    assert.deepEqual(await page.evaluate(() => [walkStats().count,state.visited.size,trackList.length,GPS.active]),[1,1,1,false]);
+    await click('[data-track-uid]');
+    await page.waitForSelector('.diary-photos img');
+    await click('.sheet-head [data-close]');
+    await page.reload();
+    assert.equal(await page.locator('dialog').count(),0);
+    await page.waitForFunction(() => trackList.length === 1);
+    for (const width of [320,430]) {
+      await page.setViewportSize({width,height:780});
+      for (const tab of ['today','explore','profile']) {
+        await click('[data-tab='+tab+']');
+        await snap(tab+width);
+      }
+    }
+    await page.evaluate(() => resetOnboarding());
+    await click('[data-ob-skip]');
+    assert.equal(await page.locator('dialog').count(),0);
+    await page.evaluate(() => {
+      state.tab = 'today';
+      state.weather = {forecast:'Thundery Showers', rainRisk:0.9, pavementC:30, airC:28, uv:2};
+      state.wxState = 'ok';
+      render();
+    });
+    assert.equal(await page.locator('[data-start-this]').count(), 0);
+    await page.evaluate(async () => {
+      account.user = {id:'A'}; await switchWalkOwner();
+      await TrackStore.saveLocal({started_at:new Date().toISOString(),points:[]});
+      walkStorage.setItem('walk:dog_name','A only');
+      state.visited.add('r2'); store.set('visited',['r2']);
+      account.user = {id:'B'}; await switchWalkOwner();
+    });
+    assert.deepEqual(await page.evaluate(() => [state.visited.size,trackList.length,localDogName(),state.favorites.size]),[0,0,'',0]);
+    await page.evaluate(() => signOut());
+    assert.deepEqual(await page.evaluate(() => [trackList.length,localDogName()]),[1,'Mochi']);
+    assert.deepEqual(errors,[]);
+    console.log('PASS onboarding, explore, GPS, recovery, photos, diary, account isolation');
+  } finally { await browser.close(); }
+})();

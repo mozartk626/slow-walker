@@ -33,7 +33,13 @@ function loadGoogleMaps() {
 }
 
 /* ---------------- 记录页 ---------------- */
-function openGpsRecord(routeId = null) {
+async function openGpsRecord(routeId = null) {
+  if (GPS.active || GPS.starting) return;
+  GPS.starting = true;
+  state.route = null;
+  const draft = await TrackStore.getLocal(draftKey()).catch(() => null);
+  gmap = null; gmapPath = null; gmapDot = null; gmapMarks = [];
+  if (draft) routeId = draft.route_id;
   // 不登录也能记 —— 轨迹先存在本机，登录后可以同步到云端。
   const sheet = $('#sheet');
   sheet.innerHTML = `
@@ -58,17 +64,14 @@ function openGpsRecord(routeId = null) {
           <p class="v" id="gps-time">0:00</p>
           <p class="k">时长</p>
         </div>
-        <div class="gps-num">
-          <p class="v" id="gps-pace">—</p>
-          <p class="k">配速</p>
-        </div>
       </div>
-
+      <p class="gps-tip">请保持页面打开，锁屏可能中断定位。照片仅存本机。</p>
       <div class="gps-actions">
         <button class="gps-btn-photo" data-gps-photo aria-label="拍一张">
           ${icon('paw')}
-          <span>拍一张</span>
+          <span id="photo-label">拍一张</span>
         </button>
+        <button class="gps-btn-photo" data-pause>暂停</button>
         <button class="gps-btn-stop" data-gps-stop>结束</button>
       </div>
     </div>
@@ -84,13 +87,20 @@ function openGpsRecord(routeId = null) {
   const statusEl = $('#gps-status', sheet);
   if (statusEl) statusEl.textContent = '要记录路线，需要定位权限。只在你走的时候用。';
 
-  gpsStart(routeId).then(() => {
+  gpsStart(routeId, draft).then(() => {
+    if (!GPS.active) return;
     gpsSetupMap();
     gpsStartTimer();
     gpsOnUpdate();
   }).catch(e => {
+    gpsDiscard();
     gpsShowFatal(String((e && e.message) || e));
-  });
+  }).finally(() => { GPS.starting = false; });
+
+  $('[data-pause]', sheet).onclick = () => {
+    if (!GPS.active) return;
+    if (GPS.paused) watchWalk(); else pauseWalk();
+  };
 
   const stopBtn = $('[data-gps-stop]', sheet);
   if (stopBtn) stopBtn.onclick = () => gpsConfirmStop();
@@ -130,11 +140,12 @@ async function gpsSetupMap() {
     // 没有 key 或加载失败 → 用自绘 canvas
     box.classList.add('no-map');
     const fb = $('#gps-fallback');
-    if (fb) { fb.hidden = false; fb.textContent = ''; }
+    if (fb) { fb.hidden = false; fb.textContent = 'GPS 轨迹 · 无底图'; }
     gpsDrawCanvas();
     return;
   }
 
+  if (!box.isConnected || !GPS.active) return;
   const first = GPS.points[0];
   const center = first
     ? { lat: first.lat, lng: first.lng }
@@ -227,7 +238,7 @@ function gpsDrawCanvas() {
   ctx.lineCap = 'round';
   ctx.strokeStyle = '#D56C4F';
   ctx.beginPath();
-  pts.forEach((p, i) => i ? ctx.lineTo(px(p), py(p)) : ctx.moveTo(px(p), py(p)));
+  pts.forEach((p, i) => i && !p.segmentStart ? ctx.lineTo(px(p), py(p)) : ctx.moveTo(px(p), py(p)));
   ctx.stroke();
 
   // 起点
@@ -258,17 +269,23 @@ function gpsOnUpdate() {
   const st = $('#gps-status');
   if (st) {
     if (GPS.error) st.textContent = GPS.error;
+    else if (GPS.paused) st.textContent = '已暂停 · 可继续或结束保存';
     else if (!GPS.points.length) st.textContent = '正在定位…';
     else st.textContent = GPS.wakeLock ? '记录中 · 屏幕会保持亮着' : '记录中';
   }
 
+  const pause = $('[data-pause]');
+  if (pause) pause.textContent = GPS.paused ? '继续' : '暂停';
+  const label = $('#photo-label');
+  if (label) label.textContent = GPS.photos.length ? '照片 ' + GPS.photos.length : '拍一张';
   const dot = $('.gps-live-dot');
   if (dot) dot.classList.toggle('warn', !!GPS.error);
 
   // 地图
   if (gmap && gmapPath) {
     const path = GPS.points.map(p => ({ lat: p.lat, lng: p.lng }));
-    gmapPath.setPath(path);
+    const segment = GPS.points.findLastIndex(p => p.segmentStart);
+    gmapPath.setPath(path.slice(Math.max(0, segment)));
     if (path.length) {
       const last = path[path.length - 1];
       if (gmapDot) gmapDot.setPosition(last);
@@ -296,118 +313,67 @@ function gpsStopTimer() {
 
 /* ---------------- 路上拍照打点 ---------------- */
 async function gpsCapturePhoto(file) {
-  const last = GPS.points[GPS.points.length - 1];
-  if (!last) {
-    alert('还没拿到位置，等几秒再拍。');
-    return;
-  }
-
-  const box = $('.gps-map');
-  const toast = document.createElement('div');
-  toast.className = 'gps-toast';
-  toast.textContent = '存照片中…';
-  if (box) box.appendChild(toast);
-
+  if (!GPS.active || !GPS.points.length) { alert('定位后再拍照吧。'); return; }
+  const session = GPS.startedAt;
+  const btn = $('[data-gps-photo]');
+  btn.disabled = true;
   try {
-    const path = await uploadPhoto(file, 'spot');
-    const { data, error } = await account.sb.from('spots').insert({
-      user_id: account.user.id,
-      route_id: GPS.startedFromRoute || null,
-      name: null,
-      kind: 'photo',
-      note: null,
-      photo_path: path,
-      lat: last.lat,
-      lng: last.lng,
-      shared: true
-    }).select().single();
-    if (error) throw error;
-
-    if (gmap) {
-      const m = new google.maps.Marker({
-        position: { lat: last.lat, lng: last.lng },
-        map: gmap,
-        icon: {
-          path: google.maps.SymbolPath.CIRCLE,
-          scale: 5,
-          fillColor: '#F7A468',
-          fillOpacity: 1,
-          strokeColor: '#fff',
-          strokeWeight: 2
-        }
-      });
-      gmapMarks.push(m);
-    }
-    toast.textContent = '已标记 · 走完可以补说明';
-    setTimeout(() => toast.remove(), 1800);
-  } catch (e) {
-    toast.textContent = '存失败：' + String((e && e.message) || e);
-    setTimeout(() => toast.remove(), 2600);
-  }
+    const blob = await compressImage(file, 1024, 0.8);
+    if (!blob || !GPS.active || GPS.startedAt !== session) return;
+    GPS.photos.push(blob);
+    await saveDraft();
+    gpsOnUpdate();
+  } catch { alert('照片保存失败，请重试。'); }
+  finally { btn.disabled = false; }
 }
 
-/* ---------------- 结束 ---------------- */
 function gpsConfirmStop() {
-  const sheet = $('#sheet');
-  if (!sheet) return;
-
-  const d = gpsDistanceText();
-  const distTxt = d.unit === 'm' ? `${d.v} 米` : `${d.v} 公里`;
-
+  if (!GPS.active || $('.gps-confirm')) return;
+  const hadPoints = GPS.points.length > 0;
+  const wasPaused = GPS.paused;
+  pauseWalk();
   const overlay = document.createElement('div');
   overlay.className = 'gps-confirm';
-  overlay.innerHTML = `
-    <div class="gps-confirm-card">
-      <h3>结束这一趟？</h3>
-      <p class="gps-summary">${distTxt} · ${gpsElapsedText()} · 配速 ${gpsPaceText()}</p>
-      <label class="field" style="text-align:left">
-        <span>这条路线叫什么（可不填）</span>
-        <input id="gps-title" type="text" placeholder="例如 傍晚绕一圈">
-      </label>
-      <div class="gps-confirm-actions">
-        <button class="btn ghost" data-gps-cancel>继续走</button>
-        <button class="btn primary" data-gps-done>结束并保存</button>
-      </div>
-    </div>`;
-  sheet.appendChild(overlay);
-
-  $('[data-gps-cancel]', overlay).onclick = () => overlay.remove();
+  overlay.innerHTML = `<div class="gps-confirm-card">
+    <h3>${hadPoints ? '今天想记住什么？' : '还没有收到定位'}</h3>
+    ${hadPoints ? `<p class="gps-summary">${Math.round(GPS.distanceM)} 米 · ${gpsElapsedText()}</p>
+      <textarea id="gps-title" class="note-input" maxlength="280" placeholder="写一句散步日记（选填）">${escapeHTML(GPS.title || '')}</textarea>`
+      : '<p>可以等定位成功，或退出这次记录。</p>'}
+    <div class="gps-confirm-actions">
+      <button class="btn ghost" data-gps-cancel>返回</button>
+      <button class="btn primary" data-gps-done>${hadPoints ? '结束并保存' : '退出记录'}</button>
+    </div>
+    ${hadPoints ? '<button class="ob-skip" data-discard>放弃这次记录</button>' : ''}
+  </div>`;
+  $('#sheet').appendChild(overlay);
+  $('[data-gps-cancel]', overlay).onclick = () => {
+    overlay.remove();
+    if (!wasPaused) watchWalk();
+  };
+  const discard = async () => {
+    gpsDiscard();
+    await TrackStore.deleteLocal(draftKey()).catch(()=>{});
+    closeSheet(); render(); showDraft();
+  };
+  const note = $('#gps-title', overlay);
+  if (note) note.oninput = () => { GPS.title = note.value; };
+  const trash = $('[data-discard]', overlay);
+  if (trash) trash.onclick = () => { if (confirm('放弃本次轨迹和照片？')) discard(); };
   $('[data-gps-done]', overlay).onclick = async () => {
-    const btn = $('[data-gps-done]', overlay);
-    btn.disabled = true;
-    btn.textContent = '保存中…';
-    const title = $('#gps-title', overlay).value.trim();
-
+    if (!hadPoints) return discard();
+    if ($('[data-gps-photo]').disabled) { alert('正在处理照片，请稍等。'); return; }
+    $$('button', overlay).forEach(b => b.disabled = true);
     try {
-      const res = await gpsStop(title);
+      const rec = await gpsStop($('#gps-title', overlay).value.trim());
       gpsStopTimer();
-
-      // 同时写一条 walks 记录，让「出门记录」流水里也能看到。
-      // 没登录也写本地，这样保存完一定能看见。
-      if (res && (res.minutes >= 1 || res.distanceM > 0)) {
-        try {
-          await addWalk({
-            routeId: res.routeId || 'gps',
-            minutes: res.minutes,
-            mood: state.mood || null,
-            note: title || null,
-            weather: state.weather ? `${state.weather.forecast} · ${Math.round(state.weather.tempC)}°C` : null,
-            trackId: res.id || null,
-            distanceM: res.distanceM || 0
-          });
-        } catch (e) { console.warn('addWalk after gps', e && e.message); }
-      }
-
       gmap = null; gmapPath = null; gmapDot = null; gmapMarks = [];
       closeSheet();
-      await loadTrackList().catch(() => {});
+      await loadTrackList();
       render();
-
-      if (res && (res.localId || res.id)) openTrackSummary(res);
+      await openTrackSummary(rec);
     } catch (e) {
-      btn.disabled = false;
-      btn.textContent = '结束并保存';
-      alert(String((e && e.message) || e));
+      $$('button', overlay).forEach(b => b.disabled = false);
+      alert('请检查设备存储空间后重试。' + e.message);
     }
   };
 }
@@ -417,7 +383,7 @@ function gpsConfirmStop() {
 async function openTrackSummary(res) {
   const sheet = $('#sheet');
   if (!sheet) return;
-
+  const owner = walkOwner();
   const rec = res || {};
   // 刚走完：有本地记录但还没被列表接管（uid 存在时说明来自列表）
   const isFresh = !!rec.localId && !rec.fromList;
@@ -426,6 +392,7 @@ async function openTrackSummary(res) {
     : Promise.resolve(rec.points || [])
   ).catch(() => rec.points || []);
 
+  if (owner !== walkOwner() || GPS.active) return;
   const distanceM = rec.distance_m != null ? rec.distance_m : (rec.distanceM || 0);
   const minutes = rec.minutes || 0;
   const startedAt = rec.started_at || rec.startedAt;
@@ -433,13 +400,6 @@ async function openTrackSummary(res) {
   const d = distanceM < 1000
     ? { v: Math.round(distanceM), unit: '米' }
     : { v: (distanceM / 1000).toFixed(2), unit: '公里' };
-  const pace = (() => {
-    const km = distanceM / 1000;
-    if (km < 0.05 || minutes < 0.2) return '—';
-    const p = minutes / km;
-    return `${Math.floor(p)}'${String(Math.round((p - Math.floor(p)) * 60)).padStart(2, '0')}"/km`;
-  })();
-
   const dateLabel = (() => {
     if (!startedAt) return '';
     const dt = new Date(startedAt);
@@ -450,8 +410,8 @@ async function openTrackSummary(res) {
     return `${mo} 月 ${day} 日 · ${hh}:${mm}`;
   })();
 
-  const unsyncedNote = (rec.source === 'local' && !rec.synced && !isFresh)
-    ? `<div class="note-box info" style="margin-top:12px">${icon('info')}<span>这条还在本机，登录之后可以同步到云端。</span></div>`
+  const unsyncedNote = (rec.source === 'local' && !rec.synced)
+    ? `<div class="note-box info" style="margin-top:12px">${icon('info')}<span>这趟散步保存在本机。${account.user ? '可在「我们」里同步轨迹，照片仅存本机。' : '访客记录不会自动上传。'}</span></div>`
     : '';
 
   // 走够一段距离才配叫「一条路线」：太短的（在楼下转了一圈）不提供这个按钮
@@ -467,16 +427,16 @@ async function openTrackSummary(res) {
     </div>
 
     <div class="detail-hero" style="padding-bottom:4px">
-      <h2>${isFresh ? '走完了' : (rec.note ? escapeHTML(rec.note) : '这一趟')}</h2>
-      <p>${dateLabel ? dateLabel + ' · ' : ''}${pts.length} 个轨迹点。</p>
+      <h2>${isFresh ? '今天，一起走了 ' + minutes + ' 分钟。' : '散步日记'}</h2>
+      <p>${dateLabel}</p>
+      ${rec.note ? `<p class="diary-note">${escapeHTML(rec.note)}</p>` : ''}
+      <div class="diary-photos"></div>
     </div>
 
     <div class="section">
       <div class="stats-grid" style="padding:0">
         <div class="stat"><p class="k">距离</p><p class="v">${d.v}<small>${d.unit}</small></p></div>
         <div class="stat"><p class="k">时长</p><p class="v">${minutes}<small>分钟</small></p></div>
-        <div class="stat"><p class="k">配速</p><p class="v" style="font-size:17px">${pace}</p></div>
-        <div class="stat"><p class="k">轨迹点</p><p class="v">${pts.length}<small>个</small></p></div>
       </div>
     </div>
 
@@ -488,14 +448,40 @@ async function openTrackSummary(res) {
 
     <div class="section">
       ${canSaveRoute ? `<button class="btn ghost full save-route-btn" data-save-route>${icon('route')}存成一条路线</button>` : ''}
-      <button class="btn ghost full" data-close>好</button>
+      <button class="btn ghost full" data-postcard>生成散步卡片</button>
+      <div class="postcard" hidden>
+        <p class="gps-tip">卡片不含地点、轨迹、私人照片和日记。可长按保存。</p>
+        <img alt="散步卡片预览">
+        <a class="btn primary full" download="slow-walker.png">保存图片</a>
+      </div>
+      <button class="btn ghost full" data-close>完成</button>
       ${!isFresh ? `<button class="btn ghost full" data-del-track style="margin-top:10px;color:var(--danger)">删掉这一条</button>` : ''}
     </div>
   </div>`;
 
   sheet.classList.add('open');
+  document.body.style.overflow = 'hidden';
   $$('[data-close]', sheet).forEach(b => b.onclick = closeSheet);
 
+  for (const blob of rec.photos || []) {
+    const img = new Image();
+    img.alt = '散步照片';
+    img.onload = img.onerror = () => URL.revokeObjectURL(img.src);
+    img.src = URL.createObjectURL(blob);
+    $('.diary-photos', sheet).appendChild(img);
+  }
+  const card = $('[data-postcard]', sheet);
+  card.onclick = async () => {
+    card.disabled = true;
+    const preview = $('.postcard', sheet);
+    try {
+      const src = await walkPostcard(dateLabel, minutes, d.v + ' ' + d.unit);
+      $('img', preview).src = $('a', preview).href = src;
+      preview.hidden = false;
+      card.remove();
+      preview.scrollIntoView({block:'center'});
+    } catch { card.textContent = '重新生成卡片'; card.disabled = false; }
+  };
   const saveRouteBtn = $('[data-save-route]', sheet);
   if (saveRouteBtn) {
     saveRouteBtn.onclick = async () => {
@@ -506,7 +492,7 @@ async function openTrackSummary(res) {
           id: rec.id, localId: rec.localId, source: rec.source || (rec.id ? 'cloud' : 'local'),
           uid: rec.uid, minutes, distance_m: distanceM, distanceM, note: rec.note,
           mood: rec.mood, points: pts
-        }, rec.note || null);
+        }, dateLabel + ' 散步');
         saveRouteBtn.textContent = res && res.cloud ? '已存成路线 · 首页看得到' : '已存成路线（本机）';
         render();
         setTimeout(() => { try { closeSheet(); } catch {} }, 800);
@@ -552,6 +538,7 @@ async function openTrackSummary(res) {
     return;
   }
   try {
+    if (pts.some(p => p.segmentStart)) throw new Error('segmented track');
     await loadGoogleMaps();
     const path = pts.map(p => ({ lat: Number(p.lat), lng: Number(p.lng) }));
     const map = new google.maps.Map(box, {
@@ -578,6 +565,39 @@ async function openTrackSummary(res) {
     path.forEach(p => bounds.extend(p));
     map.fitBounds(bounds, 28);
   } catch (e) {
-    box.innerHTML = `<div class="photo-empty">${icon('map')}<span>地图没加载出来（缺 Maps key）</span></div>`;
+    const xy = projectStops(pts, 320, 214);
+    const line = xy.map(([x,y], i) => (i && !pts[i].segmentStart ? 'L' : 'M') + x + ',' + y).join(' ');
+    box.innerHTML = `<div class="route-sketch offline-track">
+      <svg viewBox="0 0 320 214" role="img" aria-label="实际 GPS 轨迹，北朝上">
+        <path d="${line}" fill="none" stroke="var(--forest)" stroke-width="4" stroke-linejoin="round"/>
+        ${[xy[0],xy.at(-1)].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="5"/>`).join('')}
+      </svg><span>GPS 轨迹 · 北朝上</span></div>`;
   }
+}
+
+// No locations, GPS geometry, user photos or notes leave the diary through this image.
+async function walkPostcard(date, minutes, distance) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1080;
+  canvas.height = 1350;
+  const ctx = canvas.getContext('2d');
+  const art = new Image();
+  art.src = 'art/welcome.webp';
+  await art.decode();
+  ctx.fillStyle = '#fffaf4';
+  ctx.fillRect(0, 0, 1080, 1350);
+  ctx.drawImage(art, 0, -92, 1080, 1080);
+  ctx.fillStyle = '#fffaf4';
+  ctx.fillRect(0, 910, 1080, 440);
+  ctx.fillStyle = '#175447';
+  ctx.font = 'italic 52px Georgia, serif';
+  ctx.fillText('Slow Walker', 64, 1010);
+  ctx.font = '38px sans-serif';
+  ctx.fillText(date.split(' · ')[0], 750, 1008, 275);
+  ctx.font = 'bold 73px sans-serif';
+  ctx.fillText('一起走了 ' + minutes + ' 分钟。', 64, 1152, 954);
+  ctx.fillStyle = '#a74426';
+  ctx.font = '44px sans-serif';
+  ctx.fillText(distance + '   ·   今天，跟着鼻子走。', 66, 1264, 944);
+  return canvas.toDataURL('image/png');
 }

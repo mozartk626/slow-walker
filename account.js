@@ -26,6 +26,31 @@ function cloudConfig() {
 }
 
 /* ---------------- 初始化 ---------------- */
+// Credentials from the old sign-up flow must never persist.
+try { localStorage.removeItem('walk:pendingPw'); } catch {}
+
+async function switchWalkOwner() {
+  const owner = walkOwner();
+  document.querySelector('#onboarding')?.remove();
+  Object.assign(journal, { profile: null, walks: [], spots: [], loaded: false });
+  Object.assign(HERE, { lat: null, lng: null, label: null, state: 'idle' });
+  ROUTES.splice(0, ROUTES.length, ...ROUTES_SEED);
+  trackList = []; localPendingCount = 0;
+  Object.assign(state, { visited: new Set(store.get('visited', [])), picked: null,
+    favorites: new Set(store.get('favorites', [])), preferences: store.get('preferences', []),
+    filters: new Set(), minutes: 0, mood: null, nearby: false, onlySaved: false,
+    weather: null, wxState: 'loading', tab: 'today', route: null });
+  applyHome();
+  render();
+  loadWeather();
+  $('.shell').inert = $('.tabbar').inert = false;
+  await Promise.allSettled([loadWalks(), loadProfile(), Routes.refresh(), loadTrackList(), pullVisited()]);
+  if (owner === walkOwner()) {
+    render();
+    if (account.user && !journal.profile?.dog_name && !localDogName()) startOnboarding();
+  }
+}
+
 async function initAccount() {
   const cfg = cloudConfig();
 
@@ -61,7 +86,7 @@ async function initAccount() {
       };
       account.status = 'signed-in';
       store.set('pendingSignup', null);
-      await pullVisited();
+      await switchWalkOwner();
       // OAuth 回来后把地址栏里的 code 清掉，别让它留在历史里
       if (window.location.search.includes('code=') || window.location.hash.includes('access_token')) {
         window.history.replaceState({}, '', window.location.pathname);
@@ -99,9 +124,7 @@ async function signInWithPassword(email, password) {
   };
   account.status = 'signed-in';
 
-  await pullVisited();
-  const ids = [...state.visited];
-  if (ids.length) await pushVisits(ids);
+  await switchWalkOwner();
 
   return account.user;
 }
@@ -117,7 +140,7 @@ async function signUpWithPassword(email, password) {
   if (!data.session) {
     const pending = { email: data.user?.email || email, at: new Date().toISOString() };
     store.set('pendingSignup', pending);
-    store.set('pendingPw', password);
+
     account.pending = pending;
     account.status = 'pending';
     account.syncState = 'local';
@@ -131,19 +154,23 @@ async function signUpWithPassword(email, password) {
   };
   account.status = 'signed-in';
   store.set('pendingSignup', null);
-  await pullVisited();
-  const ids = [...state.visited];
-  if (ids.length) await pushVisits(ids);
+  await switchWalkOwner();
   return account.user;
 }
 
 async function signOut() {
-  try { if (account.sb) await account.sb.auth.signOut(); } catch {}
+  if (account.sb) {
+    try {
+      const result = await account.sb.auth.signOut({ scope: 'local' });
+      if (result?.error) throw result.error;
+    } catch { alert('退出失败，请重试。'); return; }
+  }
   account.user = null;
   account.pending = null;
   store.set('pendingSignup', null);
   account.status = account.sb ? 'signed-out' : 'offline';
   account.syncState = account.sb ? 'idle' : 'local';
+  await switchWalkOwner();
 }
 
 /* ---------------- Google 登录（GIS 直连） ----------------
@@ -211,14 +238,13 @@ async function signInWithGoogle() {
   account.status = 'signed-in';
   store.set('pendingSignup', null);
 
-  await pullVisited();
-  const ids = [...state.visited];
-  if (ids.length) await pushVisits(ids);
+  await switchWalkOwner();
   return account.user;
 }
 
 /* ---------------- 同步 ---------------- */
 async function pullVisited() {
+  const owner = walkOwner();
   if (!account.sb || !account.user) return;
   account.syncState = 'syncing';
   try {
@@ -229,13 +255,14 @@ async function pullVisited() {
 
     if (error) throw error;
 
+    if (owner !== walkOwner()) return;
     const remote = new Set((data || []).map(r => r.route_id));
     const merged = new Set([...state.visited, ...remote]);
     state.visited = merged;
     store.set('visited', [...merged]);
 
     const missing = [...merged].filter(id => !remote.has(id));
-    if (missing.length) await pushVisits(missing);
+    if (missing.length) { await pushVisits(missing); return; }
 
     account.syncState = 'synced';
     account.lastSync = new Date();
@@ -248,7 +275,7 @@ async function pullVisited() {
 async function pushVisits(routeIds) {
   if (!account.sb || !account.user || !routeIds.length) return;
   try {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayISO();
     const rows = routeIds.map(id => ({
       user_id: account.user.id,
       route_id: id,
@@ -329,12 +356,11 @@ function openAuth(mode) {
     const done = $('[data-done]', sheet);
     if (done) done.onclick = closeSheet;
     const retry = $('[data-retry]', sheet);
-    if (retry) retry.onclick = async () => {
-      retry.disabled = true; retry.textContent = '检查中…';
-      const ok = await retryPendingLogin();
-      retry.disabled = false; retry.textContent = '我确认好了，再试一次';
-      if (ok) { closeSheet(); render(); }
-      else { const e = $('#auth-err', sheet); if (e) e.textContent = '还没确认成功，稍等一下再试。'; }
+    if (retry) retry.onclick = () => {
+      account.pending = null;
+      store.set('pendingSignup', null);
+      account.status = 'signed-out';
+      openAuth('signin');
     };
     return;
   }
@@ -446,20 +472,6 @@ function openAuth(mode) {
 }
 
 /* 注册了但还在等确认时，用存下的邮箱 + 密码再试一次 */
-async function retryPendingLogin() {
-  const p = account.pending || store.get('pendingSignup');
-  if (!p || !p.email) return false;
-  const pw = store.get('pendingPw');
-  if (!pw) return false;
-  try {
-    await signInWithPassword(p.email, pw);
-    store.set('pendingPw', null);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function authFormHTML(offline) {
   const isSignup = authMode === 'signup';
   const submitLabel = isSignup ? '注册' : '登录';
@@ -467,13 +479,13 @@ function authFormHTML(offline) {
   return `
     <div class="detail-hero" style="padding-bottom:12px">
       <h2 style="font-family:var(--serif);font-size:26px;font-weight:400">Slow <i style="color:var(--brick);font-style:italic">Walker</i></h2>
-      <p>登录之后，「足迹」里的记录会跟着账号走——换手机、换浏览器都还在。</p>
+      <p>登录后可在「我们」里同步轨迹和日记。照片留在本机，访客记录不会自动合并。</p>
     </div>
 
     ${offline ? `
     <div class="section">
       <div class="note-box caution">${icon('alert')}<span><b>云端还没接上。</b>
-      登录暂时不可用。你的记录仍然存在这台设备上，不会丢。</span></div>
+      登录暂时不可用。清除浏览器数据会移除本机记录。</span></div>
     </div>` : ''}
 
     <div class="auth-tabs" role="tablist">
@@ -510,7 +522,7 @@ function authFormHTML(offline) {
         <input id="auth-pw" type="password"
                autocomplete="${isSignup ? 'new-password' : 'current-password'}"
                placeholder="至少 6 位" ${offline ? 'disabled' : ''}>
-        ${isSignup ? '<span class="field-hint">自己设一个，记牢就行。不用邮箱验证。</span>' : ''}
+        ${isSignup ? '<span class="field-hint">请使用独立密码。</span>' : ''}
       </label>
 
       <p class="auth-err" id="auth-err" role="alert"></p>
@@ -522,7 +534,7 @@ function authFormHTML(offline) {
 
     <div class="section">
       <div class="note-box info">${icon('info')}<span>${isSignup
-        ? '填邮箱和密码就能建账号，马上进，不用等确认邮件。'
+        ? '若收到验证邮件，请先确认邮箱再登录。'
         : '已经有账号就直接登录。第一次来？点上面的「注册」。'}</span></div>
     </div>`;
 }
@@ -543,7 +555,7 @@ function authProfileHTML() {
     <div class="section">
       <div class="note-box ${synced ? 'info' : 'caution'}">${icon(synced ? 'check' : 'alert')}
         <span>${synced
-          ? `记录已同步${last ? `，最近一次 ${last}` : ''}。`
+          ? `已走路线标记已同步${last ? `，最近一次 ${last}` : ''}。`
           : `同步没成功：${account.error || '未知原因'}。记录还在本机，下次会再试。`}</span>
       </div>
     </div>
@@ -553,7 +565,7 @@ function authProfileHTML() {
       <div class="timeline">
         <div class="tl-item">
           <p class="tl-name">已走过 ${state.visited.size} 条路线</p>
-          <p class="tl-note">这些记录跟着账号走，换设备也在。</p>
+          <p class="tl-note">在「我们」单独同步 GPS 轨迹和日记，散步照片仅保存在本机。</p>
         </div>
       </div>
     </div>
@@ -574,7 +586,7 @@ function authPendingHTML() {
 
     <div class="section">
       <div class="note-box caution">${icon('alert')}<span><b>现在需要点一下邮件里的确认链接。</b>
-      确认完回到这里，点下面的按钮就能登进来。</span></div>
+      确认后请重新输入邮箱和密码登录。</span></div>
     </div>
 
     <div class="section">
@@ -582,7 +594,7 @@ function authPendingHTML() {
       <div class="timeline">
         <div class="tl-item">
           <p class="tl-name">本机已经记下 ${state.visited.size} 条路线</p>
-          <p class="tl-note">登录成功的那一刻会自动同步上去，一条都不会丢。</p>
+          <p class="tl-note">访客记录保留在这台设备上，登录后分开显示。</p>
         </div>
       </div>
     </div>
@@ -590,7 +602,7 @@ function authPendingHTML() {
     <p class="auth-err" id="auth-err" role="alert"></p>
 
     <div class="actions" style="padding-bottom:8px">
-      <button class="btn primary full" data-retry>我确认好了，再试一次</button>
+      <button class="btn primary full" data-retry>已确认，去登录</button>
       <button class="btn ghost full" data-done>先不用了</button>
     </div>`;
 }

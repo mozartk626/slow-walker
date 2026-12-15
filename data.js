@@ -1,16 +1,27 @@
+// Keep guest data separate. Never infer ownership from an earlier browser session.
+function walkOwner() { return account.user?.id || 'guest'; }
+function walkKey(key) { return 'sw2:' + walkOwner() + ':' + key; }
+const walkStorage = {
+  getItem(key) { try { return localStorage.getItem(walkKey(key)); } catch { return null; } },
+  setItem(key, value) { localStorage.setItem(walkKey(key), value); },
+  removeItem(key) { localStorage.removeItem(walkKey(key)); }
+};
+
 // Seed data for the walk prototype. All distances are real straight-line
 // estimates from Jalan Mutiara (249185); walking times assume ~4.3 km/h on a
 // leashed medium-large dog plus sniffing overhead.
 
 // 默认家位置（onboarding 里用户确认后会覆盖 HOME 的 lat/lng/label）
-const HOME = { lat: 1.2955887, lng: 103.8290996, label: '新加坡 · 示例路线', configured: false };
+const EXAMPLE_HOME = { lat: 1.2955887, lng: 103.8290996, label: '新加坡 · 示例路线', configured: false };
 
 /* 把用户确认过的家位置读回来，覆盖 HOME，并刷新顶部区域名 */
+const HOME = { ...EXAMPLE_HOME };
 function applyHome() {
+  Object.assign(HOME, EXAMPLE_HOME);
   try {
-    const lat = Number(localStorage.getItem('walk:home_lat'));
-    const lng = Number(localStorage.getItem('walk:home_lng'));
-    const label = localStorage.getItem('walk:home');
+    const lat = Number(walkStorage.getItem('walk:home_lat'));
+    const lng = Number(walkStorage.getItem('walk:home_lng'));
+    const label = walkStorage.getItem('walk:home');
     if (Number.isFinite(lat) && Number.isFinite(lng) && lat && lng) {
       HOME.lat = lat; HOME.lng = lng; HOME.configured = true;
     }
@@ -43,32 +54,16 @@ function hereDistanceM() {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-/* 反查当前地点的地名（失败就留空，不影响使用） */
-async function reverseLabel(lat, lng) {
-  try {
-    const r = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16&addressdetails=1`,
-      { headers: { Accept: 'application/json' } }
-    );
-    const j = await r.json();
-    const a = (j && j.address) || {};
-    const road = a.road || a.pedestrian || a.neighbourhood || a.suburb;
-    const area = a.suburb || a.neighbourhood || a.city_district || a.town;
-    const parts = [road, area].filter(Boolean);
-    if (parts.length) return parts.join(' · ');
-    if (j && j.display_name) return j.display_name.split(',').slice(0, 2).join(' · ');
-  } catch {}
-  return null;
-}
-
-/* 取一次当前位置，然后回调刷新界面 */
+// Sort locally without sending precise coordinates to a geocoder.
 function locateHere(onUpdate) {
+  const owner = walkOwner();
   if (!navigator.geolocation) { HERE.state = 'unsupported'; onUpdate && onUpdate(); return; }
   HERE.state = 'locating';
   onUpdate && onUpdate();
 
   navigator.geolocation.getCurrentPosition(
-    async pos => {
+    pos => {
+      if (owner !== walkOwner()) return;
       const c = pos.coords;
       HERE.lat = c.latitude;
       HERE.lng = c.longitude;
@@ -77,10 +72,9 @@ function locateHere(onUpdate) {
       HERE.state = 'ok';
       HERE.error = null;
       onUpdate && onUpdate();          // 先出距离，地名慢一步再补
-      const label = await reverseLabel(c.latitude, c.longitude);
-      if (label) { HERE.label = label; onUpdate && onUpdate(); }
     },
     err => {
+      if (owner !== walkOwner()) return;
       HERE.state = 'denied';
       HERE.error = err && err.code === 1 ? '定位权限没开' : '暂时拿不到位置';
       onUpdate && onUpdate();

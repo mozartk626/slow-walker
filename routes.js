@@ -63,14 +63,14 @@ const Routes = (() => {
   /* ---------------- 本机自建路线（没登录也能用） ---------------- */
   function readLocal() {
     try {
-      const raw = localStorage.getItem(LS_KEY);
+      const raw = walkStorage.getItem(LS_KEY);
       const arr = raw ? JSON.parse(raw) : [];
       return Array.isArray(arr) ? arr : [];
     } catch { return []; }
   }
 
   function writeLocal(list) {
-    try { localStorage.setItem(LS_KEY, JSON.stringify(list)); } catch {}
+    try { walkStorage.setItem(LS_KEY, JSON.stringify(list)); } catch {}
   }
 
   function localMine() {
@@ -233,7 +233,7 @@ const Routes = (() => {
           water: [],
           highlight: null,
           caution: null,
-          track_id: r.trackId,
+          track_id: /^\d+$/.test(String(r.trackId)) ? r.trackId : null,
           path: r.path,
           shared: false
         }, { onConflict: 'id' });

@@ -20,7 +20,7 @@ function openLogWalk(routeId) {
     </div>
 
     <div class="detail-hero" style="padding-bottom:6px">
-      <h2>${r.title}</h2>
+      <h2>${escapeHTML(r.title)}</h2>
       <p>${fmtDate(todayISO())} · ${r.distanceKm} km</p>
     </div>
 
@@ -86,9 +86,10 @@ function openLogWalk(routeId) {
     try {
       const note = $('[data-note]', sheet).value.trim();
       const wx = state.weather
-        ? `${state.weather.forecast} · ${Math.round(state.weather.tempC)}°C`
+        ? `${state.weather.forecast} · ${Math.round(state.weather.airC)}°C`
         : null;
       await addWalk({ routeId: r.id, minutes, mood, note, weather: wx });
+      if (!state.visited.has(r.id)) await toggleVisited(r.id);
       closeSheet();
       render();
     } catch (e) {
@@ -172,9 +173,9 @@ function bindHomeEditor() {
 
   const setHome = (label, lat, lng) => {
     try {
-      localStorage.setItem('walk:home', label);
-      localStorage.setItem('walk:home_lat', String(lat));
-      localStorage.setItem('walk:home_lng', String(lng));
+      walkStorage.setItem('walk:home', label);
+      walkStorage.setItem('walk:home_lat', String(lat));
+      walkStorage.setItem('walk:home_lng', String(lng));
     } catch {}
     if (labelEl) labelEl.textContent = label;
     if (typeof applyHome === 'function') applyHome();
@@ -196,7 +197,7 @@ function bindHomeEditor() {
     results.innerHTML = `<p class="ob-home-tip">正在找…</p>`;
     try {
       const r = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&limit=6&q=${encodeURIComponent(text)}`,
+        `https://nominatim.openstreetmap.org/search?format=json&countrycodes=sg&limit=6&q=${encodeURIComponent(text)}`,
         { headers: { 'Accept': 'application/json' } }
       );
       const list = await r.json();
@@ -238,7 +239,7 @@ function renderProfile() {
   return `
   <div class="walk-intro">
     <h1>我们</h1>
-    <p>在这里记下狗狗的名字、生日和小习惯。</p>
+    <p>把一起走过的日子收在这里。</p>
   </div>
   <div class="section">
     <div class="dog-card">
@@ -251,55 +252,58 @@ function renderProfile() {
       </button>
       <div class="dog-meta">
         <p class="dog-name">${escapeHTML(p.dog_name || localDogName() || '我的狗狗')}</p>
-        <p class="dog-sub">${[escapeHTML(p.dog_breed || ''), p.dog_weight ? p.dog_weight + ' kg' : '', p.dog_sex === 'female' ? '女孩' : p.dog_sex === 'male' ? '男孩' : ''].filter(Boolean).join(' · ') || '点下面补上资料'}</p>
+        <p class="dog-sub">${[escapeHTML(p.dog_breed || ''), p.dog_weight ? p.dog_weight + ' kg' : '', p.dog_sex === 'female' ? '女孩' : p.dog_sex === 'male' ? '男孩' : ''].filter(Boolean).join(' · ') || '在「狗狗资料」补充小习惯'}</p>
         ${p.bio ? `<p class="dog-bio">${escapeHTML(p.bio)}</p>` : ''}
       </div>
     </div>
     <input type="file" accept="image/*" data-dog-file hidden>
   </div>
 
-  <div class="section">
-    <div class="stats-grid">
-      <div class="stat"><p class="k">出门次数</p><p class="v">${st.count}<small>次</small></p></div>
-      <div class="stat"><p class="k">累计时长</p><p class="v">${Math.floor(st.totalMin / 60)}<small>h ${st.totalMin % 60}m</small></p></div>
-      <div class="stat"><p class="k">连续天数</p><p class="v">${st.streak}<small>天</small></p></div>
-      <div class="stat"><p class="k">去过路线</p><p class="v">${st.routeCount}<small>条</small></p></div>
-    </div>
+  <div class="journal-actions">
+    <button data-preferences>散步偏好</button>
+    <button data-settings>狗狗资料与出发地</button>
   </div>
-
+  ${st.count ? `<div class="walk-stats">
+    <span><strong>${st.count}</strong>次散步</span>
+    <span><strong>${st.totalMin}</strong>分钟</span>
+    <span><strong>${st.dayCount}</strong>天同行</span>
+  </div>` : ''}
+  ${renderJournal()}
+  <details class="settings" id="settings">
+    <summary>狗狗资料与出发地</summary>
   <div class="section">
     <h3>${pronoun}的资料</h3>
     <div class="form-grid">
       <label class="field">
         <span>名字</span>
-        <input id="p-dog-name" type="text" value="${escapeHTML(p.dog_name || localStorage.getItem('walk:dog_name') || '')}" placeholder="它叫什么">
+        <input maxlength="36" id="p-dog-name" type="text" value="${escapeHTML(p.dog_name || walkStorage.getItem('walk:dog_name') || '')}" placeholder="它叫什么">
       </label>
       <label class="field">
         <span>品种</span>
-        <input id="p-dog-breed" type="text" value="${escapeHTML(p.dog_breed || localStorage.getItem('walk:dog_breed') || '')}" placeholder="例如 中型混种">
+        <input id="p-dog-breed" type="text" value="${escapeHTML(p.dog_breed || walkStorage.getItem('walk:dog_breed') || '')}" placeholder="例如 中型混种">
       </label>
       <label class="field">
         <span>体重 (kg)</span>
-        <input id="p-dog-weight" type="number" inputmode="numeric" value="${p.dog_weight || localStorage.getItem('walk:dog_weight') || ''}" placeholder="23">
+        <input id="p-dog-weight" type="number" inputmode="numeric" value="${p.dog_weight || walkStorage.getItem('walk:dog_weight') || ''}" placeholder="选填">
       </label>
       <label class="field">
         <span>生日</span>
-        <input id="p-dog-birth" type="date" value="${toDateInput(p.dog_birth || localStorage.getItem('walk:dog_birth'))}">
-        <small id="p-dog-age" style="display:block;margin-top:6px;font-size:12px;color:var(--ink-2)">${ageLabel(p.dog_birth || localStorage.getItem('walk:dog_birth'))}</small>
+        <input id="p-dog-birth" type="date" value="${toDateInput(p.dog_birth || walkStorage.getItem('walk:dog_birth'))}">
+        <small id="p-dog-age" style="display:block;margin-top:6px;font-size:12px;color:var(--ink-2)">${ageLabel(p.dog_birth || walkStorage.getItem('walk:dog_birth'))}</small>
       </label>
     </div>
     <div class="field">
       <span>性别（影响 App 里的称呼）</span>
       <div class="chip-row" id="p-dog-sex-row">
-        <button type="button" class="chip ${(p.dog_sex === 'female' || (!p.dog_sex && localStorage.getItem('walk:dog_sex') === 'female')) ? 'on' : ''}" data-sex="female">女孩（她）</button>
-        <button type="button" class="chip ${(p.dog_sex === 'male' || (!p.dog_sex && localStorage.getItem('walk:dog_sex') === 'male')) ? 'on' : ''}" data-sex="male">男孩（他）</button>
-        <button type="button" class="chip ${(p.dog_sex === 'other' || (!p.dog_sex && localStorage.getItem('walk:dog_sex') !== 'female' && localStorage.getItem('walk:dog_sex') !== 'male')) ? 'on' : ''}" data-sex="other">它</button>
+        <button type="button" class="chip ${(p.dog_sex === 'female' || (!p.dog_sex && walkStorage.getItem('walk:dog_sex') === 'female')) ? 'on' : ''}" data-sex="female">女孩（她）</button>
+        <button type="button" class="chip ${(p.dog_sex === 'male' || (!p.dog_sex && walkStorage.getItem('walk:dog_sex') === 'male')) ? 'on' : ''}" data-sex="male">男孩（他）</button>
+        <button type="button" class="chip ${(p.dog_sex === 'other' || (!p.dog_sex && walkStorage.getItem('walk:dog_sex') !== 'female' && walkStorage.getItem('walk:dog_sex') !== 'male')) ? 'on' : ''}" data-sex="other">它</button>
       </div>
     </div>
     <label class="field">
       <span>一句介绍</span>
       <textarea id="p-bio" class="note-input" rows="2"
-        placeholder="它喜欢什么，怕什么">${escapeHTML(p.bio || localStorage.getItem('walk:dog_bio') || '')}</textarea>
+        placeholder="它喜欢什么，怕什么">${escapeHTML(p.bio || walkStorage.getItem('walk:dog_bio') || '')}</textarea>
     </label>
     <p class="auth-err" id="prof-err" role="alert"></p>
     <button class="btn primary full" data-save-profile>保存</button>
@@ -311,7 +315,7 @@ function renderProfile() {
     <div class="ob-home-box">
       <div class="ob-home-state">
         <span class="ob-home-dot ok"></span>
-        <span id="p-home-label">${escapeHTML(localStorage.getItem('walk:home') || '尚未设置，默认显示新加坡示例区域')}</span>
+        <span id="p-home-label">${escapeHTML(walkStorage.getItem('walk:home') || '尚未设置，默认显示新加坡示例区域')}</span>
       </div>
       <div class="ob-home-actions">
         <button type="button" class="ob-home-change" data-edit-home>改一下位置</button>
@@ -323,30 +327,36 @@ function renderProfile() {
     </div>
   </div>
 
+  </details>
+  <div class="section">${accountStripHTML()}</div>
   ${signedIn ? `
   <div class="section">
     <h3>账号与同步</h3>
     <div class="timeline">
       <div class="tl-item">
         <p class="tl-name">${u.email || ''}</p>
-        <p class="tl-meta">${account.syncState === 'synced' ? '已同步' : '同步待重试'}</p>
+        <p class="tl-meta">${account.syncState === 'synced' ? '路线标记已同步' : '路线标记同步待重试'}</p>
       </div>
     </div>
     <button class="btn ghost full" data-signout-profile style="margin-top:12px">退出登录</button>
   </div>` : `
   <div class="section">
-    <div class="note-box info">${icon('info')}<span>登录之后，${pronoun}的资料会同步到云端，换手机也不会丢。</span></div>
+    <div class="note-box info">${icon('info')}<span>访客记录、照片和偏好只保存在此浏览器。登录后使用独立空间，退出后可再看访客记录。</span></div>
   </div>`}
   `;
 }
 
 function bindProfile() {
+  $('[data-settings]').onclick = () => {
+    $('#settings').open = true;
+    $('#settings').scrollIntoView({ block: 'start' });
+  };
   const fileInput = $('[data-dog-file]');
   const photoBox = $('[data-dog-photo]');
   if (photoBox && fileInput) {
     photoBox.onclick = () => {
       if (!account.user) { openAuth(); return; }
-      fileInput.click();
+      if (confirm('头像会上传到公开图片存储，持有链接的人可以查看。继续吗？')) fileInput.click();
     };
     fileInput.onchange = async () => {
       const f = fileInput.files && fileInput.files[0];
@@ -366,7 +376,7 @@ function bindProfile() {
   }
 
   const sexRow = $('#p-dog-sex-row');
-  let selectedSex = (journal.profile && journal.profile.dog_sex) || localStorage.getItem('walk:dog_sex') || 'other';
+  let selectedSex = (journal.profile && journal.profile.dog_sex) || walkStorage.getItem('walk:dog_sex') || 'other';
   if (sexRow) {
     $$('.chip', sexRow).forEach(btn => {
       btn.onclick = () => {
@@ -406,13 +416,14 @@ function bindProfile() {
       if (!account.user) {
         // 未登录时先写本地
         try {
-          localStorage.setItem('walk:dog_name', patch.dog_name || '');
-          localStorage.setItem('walk:dog_sex', patch.dog_sex);
-          localStorage.setItem('walk:dog_birth', patch.dog_birth || '');
-          if (patch.dog_breed) localStorage.setItem('walk:dog_breed', patch.dog_breed);
-          if (patch.dog_weight) localStorage.setItem('walk:dog_weight', String(patch.dog_weight));
-          if (patch.bio) localStorage.setItem('walk:dog_bio', patch.bio);
+          walkStorage.setItem('walk:dog_name', patch.dog_name || '');
+          walkStorage.setItem('walk:dog_sex', patch.dog_sex);
+          walkStorage.setItem('walk:dog_birth', patch.dog_birth || '');
+          if (patch.dog_breed) walkStorage.setItem('walk:dog_breed', patch.dog_breed);
+          if (patch.dog_weight) walkStorage.setItem('walk:dog_weight', String(patch.dog_weight));
+          if (patch.bio) walkStorage.setItem('walk:dog_bio', patch.bio);
         } catch {}
+        journal.profile = patch;
         saveBtn.textContent = '已保存（本机）';
         setTimeout(() => { saveBtn.textContent = '保存'; saveBtn.disabled = false; }, 1200);
         render();
@@ -432,9 +443,9 @@ function bindProfile() {
       }
       // 无论云端成不成，本机都留一份
       try {
-        localStorage.setItem('walk:dog_birth', patch.dog_birth || '');
-        localStorage.setItem('walk:dog_name', patch.dog_name || '');
-        localStorage.setItem('walk:dog_sex', patch.dog_sex);
+        walkStorage.setItem('walk:dog_birth', patch.dog_birth || '');
+        walkStorage.setItem('walk:dog_name', patch.dog_name || '');
+        walkStorage.setItem('walk:dog_sex', patch.dog_sex);
       } catch {}
       saveBtn.textContent = '已保存';
       setTimeout(() => { saveBtn.textContent = '保存'; saveBtn.disabled = false; }, 1200);
@@ -449,8 +460,7 @@ function bindProfile() {
   const out = $('[data-signout-profile]');
   if (out) out.onclick = async () => {
     await signOut();
-    journal.walks = [];
-    journal.profile = null;
+
     render();
   };
 }
@@ -474,8 +484,8 @@ function openAddSpot(routeId) {
     </div>
 
     <div class="detail-hero" style="padding-bottom:6px">
-      <h2>${r.title}</h2>
-      <p>拍下来，别人走这条路时也能看到。</p>
+      <h2>${escapeHTML(r.title)}</h2>
+      <p>文字标记默认仅自己可见。添加照片需要主动选择公开。</p>
     </div>
 
     <div class="section">
@@ -508,8 +518,8 @@ function openAddSpot(routeId) {
 
     <div class="section">
       <label class="switch-row">
-        <input type="checkbox" data-shared checked>
-        <span>公开，推荐给走这条路的人</span>
+        <input type="checkbox" data-shared>
+        <span>公开此标记和照片，其他人可查看</span>
       </label>
     </div>
 
