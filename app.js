@@ -43,6 +43,9 @@ const store = {
 const state = {
   tab: 'today',
   mood: null,
+  minutes: 0,
+  picked: null,
+  filtersOpen: false,
   filters: new Set(),
   visited: new Set(store.get('visited', [])),
   route: null,
@@ -136,7 +139,11 @@ async function loadWeather() {
   } catch (e) {
     state.wxState = 'error';
   }
-  renderWeather();
+  if (state.tab === 'today' && state.wxState === 'ok') {
+    const expanded = $('.more-wrap')?.open;
+    render();
+    if (expanded && $('.more-wrap')) $('.more-wrap').open = true;
+  } else renderWeather();
 }
 
 function renderWeather() {
@@ -178,7 +185,6 @@ function scoreRoute(r) {
 
   if (state.mood) {
     if (r.mood.includes(state.mood)) s += 40;
-    else if (r.mood[0] === state.mood) s += 20;
     else s -= 25;
   }
 
@@ -197,11 +203,8 @@ function scoreRoute(r) {
     if (w.uv >= 8 && r.shadePct < 40) s -= 8;
   }
 
-  // 没实地确认过的路线不能当第一推荐，但保留在折叠列表里让用户知道它的存在
+  // 待确认的路线排在后面，卡片保留提示
   if (r.verified === false) s -= 28;
-
-  // 「让它跑」= 要真的能放绳。不能放绳的路线和这个心情根本不搭，重罚不让它进大卡。
-  if (state.mood === 'run' && !r.offleash) s -= 40;
 
   // 离家距离：太远的降权。不是硬过滤——用户可能就是想跑远一点。
   // 家门口/1km 内不降，3km 以上明显降，5km 以上基本排到后面。
@@ -215,25 +218,31 @@ function scoreRoute(r) {
   // 用户自己建的路线稍微提一点：自己走出来的，值得被看见
   if (r.mine) s += 10;
 
-  for (const f of state.filters) {
-    if (f === 'shade' && r.shadePct < 70) s -= 30;
-    if (f === 'offleash' && !r.offleash) s -= 30;
-    if (f === 'water' && !r.water.length) s -= 30;
-    if (f === 'short' && r.walkMin > 40) s -= 30;
-    if (f === 'nowalk' && r.transit === 'grab-both') s -= 20;
-    if (f === 'new' && state.visited.has(r.id)) s -= 30;
-  }
-
   if (state.visited.has(r.id)) s -= 6;
   return s;
 }
 
+// 筛选决定哪些路线可选，天气和偏好只决定顺序。
+const routeFilters = [
+  ['shade', '阴凉 ≥ 70%', r => r.shadePct >= 70],
+  ['offleash', '能放绳', r => r.offleash],
+  ['water', '有水碗', r => r.water.length > 0],
+  ['nowalk', '全程走', r => r.transit === 'none'],
+  ['new', '没去过', r => !state.visited.has(r.id)]
+];
+
 function filteredRoutes() {
-  return ROUTES
-    .map(r => ({ r, s: scoreRoute(r) }))
-    .filter(x => x.s > 0)
-    .sort((a, b) => b.s - a.s)
-    .map(x => x.r);
+  return ROUTES.filter(r =>
+    (!state.minutes || (r.walkMin > 0 && r.walkMin <= state.minutes)) &&
+    (state.mood !== 'run' || r.offleash) &&
+    routeFilters.every(([key, , matches]) => !state.filters.has(key) || matches(r))
+  ).sort((a, b) => scoreRoute(b) - scoreRoute(a));
+}
+
+function recommendationPool(list) {
+  if (state.mood === 'rain') return list.filter(r => r.covered && r.verified !== false);
+  const verified = list.filter(r => r.verified !== false);
+  return verified.length ? verified : list;
 }
 
 /* ---------------- views ---------------- */
@@ -305,29 +314,28 @@ function reasonFor(r) {
     } else if (w.rainRisk > 0.5 && r.covered) {
       bits.push(`可能会下雨，这条几乎全程有盖`);
     } else if (w.rainRisk > 0.5) {
-      bits.push(`可能会下雨，阴凉 ${r.shadePct}% 能躲一阵`);
+      bits.push(`可能会下雨，出门记得带伞`);
     } else {
       bits.push(`现在 ${w.forecast}，${Math.round(w.pavementC)}°`);
     }
   }
 
-  if (state.mood === 'run' && r.offleash) bits.push('真的能放绳');
+  if (state.mood === 'run' && r.offleash) bits.push(r.verified === false ? '放绳前请先看现场标识' : '有放绳区');
   else if (state.mood === 'sit' && r.water.length) bits.push(`路上有 ${r.water.length} 个水碗`);
   else if (state.mood === 'clear' && r.shadePct >= 80) bits.push('人少，树荫厚');
   else if (state.mood === 'green') bits.push('一路有东西可看');
-  else if (state.mood === 'rain' && r.covered) bits.push('下雨也不用打伞');
+  else if (state.mood === 'rain' && r.covered) bits.push('沿途有遮盖');
 
   if (!state.visited.has(r.id)) bits.push('还没走过');
-  else bits.push('走过一次了，可以再走');
+  else bits.push('走过了，可以再走');
 
   return bits.filter(Boolean).join('，');
 }
 
 /* 「今天走这条」大卡：结论 + 一个主按钮 */
-function heroRouteCard(r) {
+function heroRouteCard(r, next) {
   const visited = state.visited.has(r.id);
   const tone = shadeTone(r.shadePct);
-  const pronoun = dogPronoun();
 
   const pills = [
     `<span class="pill"><b>${r.walkMin}</b> 分钟</span>`,
@@ -343,10 +351,13 @@ function heroRouteCard(r) {
   return `
   <article class="hero-card tone-${tone}">
     <div class="hero-card-top">
-      <span class="hero-eyebrow">${icon('paw')}今天走这条</span>
-      ${r.verified === false ? pendingTag(r) : ''}
+      <span class="hero-eyebrow">${icon('paw')}${r.verified === false ? '看看这条' : '今天走这条'}</span>
+      ${next ? '<button class="pick-next" data-next>换一条 ↻</button>' : ''}
     </div>
-    <h3 class="hero-title" data-route="${r.id}" role="button" tabindex="0">${r.title}</h3>
+    <div class="hero-status" aria-live="polite">
+      ${pendingTag(r)}
+      <h3 class="hero-title" data-route="${r.id}" role="button" tabindex="0">${r.title}</h3>
+    </div>
     <p class="hero-why">${reasonFor(r)}</p>
     <p class="hero-sum">${r.summary}</p>
     <div class="rcard-pills">${pills.join('')}</div>
@@ -391,64 +402,17 @@ function hereStripHTML() {
 function renderToday() {
   const list = filteredRoutes();
   const pronoun = dogPronoun();
-  const moodName = MOODS.find(m => m.id === state.mood)?.label;
   const moodLabel = (m) => m.id === 'run' ? `让${pronoun}跑` : m.label;
 
-  // 「没去过」筛选开启时，大卡优先从未走过的路线里选
-  const pool = state.filters.has('new')
-    ? [...list.filter(r => !state.visited.has(r.id)), ...list.filter(r => state.visited.has(r.id))]
-    : list;
-
-  // 下雨心情 + 没有一条「已确认」的有盖路线（verified 且 covered）：
-  // 大卡不推荐任何路线，改成一句话；下面的备选只放树荫最厚的几条；
-  // 没确认的有盖路线（r11 这种）不占大卡也不当备选，只在「看全部」里。
-  const rainNoCover = state.mood === 'rain' && !ROUTES.some(r => r.covered && r.verified !== false);
-  const rainHero = rainNoCover
-    ? `<article class="hero-card hero-empty">
-        <div class="hero-card-top">
-          <span class="hero-eyebrow">${icon('rain')}要下雨了</span>
-        </div>
-        <p class="hero-empty-msg">附近还没有确认过的有盖路线，建议等雨停，或走 Chatsworth 环线的树荫段。</p>
-      </article>`
-    : '';
-
-  const top = pool[0] || null;
-  const rest = pool.slice(1);
-  let alts = rest.slice(0, 2);
-  let more = rest.slice(2);
-  let totalShown = list.length;
-  let emptyMsg = list.length ? '' : `<div class="empty">这个组合下没有路线。<br>去掉一两个条件试试。</div>`;
-  if (rainNoCover) {
-    // 雨天备选：阴凉 ≥ 75% 的（按评分），不把没确认的有盖路线排进来
-    const shaded = [...ROUTES]
-      .filter(r => r.shadePct >= 75 && !(r.covered && r.verified === false))
-      .sort((a, b) => scoreRoute(b) - scoreRoute(a));
-    alts = shaded.slice(0, 2);
-    more = [...ROUTES].filter(r => !alts.includes(r)).sort((a, b) => scoreRoute(b) - scoreRoute(a));
-    totalShown = alts.length + more.length;
-    emptyMsg = '';
-  }
-
-  const filterDefs = [
-    ['shade', '阴凉 > 70%'],
-    ['offleash', '能放绳'],
-    ['water', '有水碗'],
-    ['short', '40 分钟内'],
-    ['nowalk', '全程走'],
-    ['new', '没去过']
-  ];
+  const pool = recommendationPool(list);
+  const top = pool.find(r => r.id === state.picked) || pool[0];
+  const rainNoCover = state.mood === 'rain' && !top && list.length > 0;
+  const rest = list.filter(r => r !== top);
+  const alts = rainNoCover ? [] : rest.slice(0, 2);
+  const more = rest.slice(alts.length);
   const activeFilters = state.filters.size;
-
-  // 推荐区的标题：选了心情说心情，没选就说天气
-  // 下雨且没有确认有盖路线时，提示卡本身是结论，不再用「N 条」强调。
-  const recHead = rainNoCover
-    ? `<h3>今天想：${moodName}</h3>`
-    : (state.mood
-        ? `<h3>今天想：${moodName}</h3><em>${list.length} 条</em>`
-        : (state.weather
-            ? `<h3>不想选？按今天天气排的</h3><em>${list.length} 条</em>`
-            : `<h3>先看看这几条</h3><em>${list.length} 条</em>`));
-
+  const mood = MOODS.find(m => m.id === state.mood);
+  const heading = mood ? moodLabel(mood) : (state.weather ? '按天气推荐' : '先看看这几条');
   return `
   <div class="moods">
     <h2>你的半小时到一小时</h2>
@@ -461,10 +425,28 @@ function renderToday() {
     </div>
   </div>
 
-  <div class="routes">
-    <div class="routes-head">${recHead}</div>
+  <div class="filter-block">
+    <div class="time-options" role="group" aria-label="最长步行时间">
+      ${[0, 30, 40, 60].map(n => `<button data-minutes="${n}" aria-pressed="${state.minutes === n}">${n ? n + ' 分钟内' : '不限时'}</button>`).join('')}
+    </div>
+    <details class="filter-details" ${state.filtersOpen ? 'open' : ''}>
+      <summary class="filter-head">
+        <h2>路线条件${activeFilters ? ' · ' + routeFilters.filter(([k]) => state.filters.has(k)).map(([,l]) => l).join('、') : ''}</h2>
+        <span class="filter-caret">${icon('back')}</span>
+      </summary>
+      <div class="filters">
+        ${routeFilters.map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${state.filters.has(k)}">${l}</button>`).join('')}
+        ${activeFilters ? '<button class="filter-clear" data-filter-clear>清空条件</button>' : ''}
+      </div>
+    </details>
+  </div>
 
-    ${rainHero || (top ? heroRouteCard(top) : '')}
+  <div class="routes">
+    <div class="routes-head"><h3>${heading}</h3><em aria-live="polite">${rainNoCover ? '已确认有盖 0 条' : list.length + ' 条'}</em></div>
+    ${rainNoCover ? `<article class="hero-card hero-empty">
+      <span class="hero-eyebrow">${icon('rain')}等雨停再走吧</span>
+      <p class="hero-empty-msg">符合条件的路线里，还没有实地确认过的有盖路线。</p>
+    </article>` : top ? heroRouteCard(top, pool.length > 1) : ''}
 
     ${alts.length ? `
       <div class="alt-head">备选</div>
@@ -472,11 +454,11 @@ function renderToday() {
 
     ${more.length ? `
       <details class="more-wrap">
-        <summary class="more-toggle">看全部 ${totalShown} 条</summary>
+        <summary class="more-toggle">${rainNoCover ? '雨停后再看' : '再看'} ${more.length} 条</summary>
         <div class="more-list">${more.map(routeCard).join('')}</div>
       </details>` : ''}
 
-    ${emptyMsg}
+    ${!list.length ? `<div class="empty">没有符合这些条件的路线。<br><button class="pick-next" data-reset>重新挑选</button></div>` : ''}
   </div>
 
   <div class="start-walk-wrap">
@@ -489,20 +471,6 @@ function renderToday() {
       <span class="sw-go">开始</span>
     </button>
     ${hereStripHTML()}
-  </div>
-
-  <div class="filter-block">
-    <details class="filter-details" ${activeFilters ? 'open' : ''}>
-      <summary class="filter-head">
-        <h2>再筛一下${activeFilters ? ` · 已选 ${activeFilters} 个` : ''}</h2>
-        <span class="filter-caret">${icon('back')}</span>
-      </summary>
-      <div class="filters">
-        <button class="chip chip-all" data-filter-all aria-pressed="${activeFilters === 0}">全部</button>
-        ${filterDefs.map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${state.filters.has(k)}">${l}</button>`).join('')}
-      </div>
-      ${activeFilters ? `<div class="filter-foot"><button class="filter-clear" data-filter-clear>清掉 ${activeFilters} 个条件</button></div>` : ''}
-    </details>
   </div>
 
   <p class="footnote">
@@ -955,19 +923,44 @@ function render() {
 
   $$('.tab').forEach(t => t.setAttribute('aria-current', t.dataset.tab === state.tab ? 'page' : 'false'));
 
+  const details = $('.filter-details');
+  if (details) details.ontoggle = () => { state.filtersOpen = details.open; };
+  function updatePicker(selector) {
+    state.picked = null;
+    if (details) state.filtersOpen = details.open;
+    render();
+    $(selector)?.focus({ preventScroll: true });
+  }
   $$('[data-mood]').forEach(b => b.onclick = () => {
     state.mood = state.mood === b.dataset.mood ? null : b.dataset.mood;
-    render();
+    updatePicker(`[data-mood="${b.dataset.mood}"]`);
+  });
+  $$('[data-minutes]').forEach(b => b.onclick = () => {
+    state.minutes = Number(b.dataset.minutes);
+    updatePicker(`[data-minutes="${state.minutes}"]`);
   });
   $$('[data-filter]').forEach(b => b.onclick = () => {
     const k = b.dataset.filter;
     state.filters.has(k) ? state.filters.delete(k) : state.filters.add(k);
-    render();
+    updatePicker(`[data-filter="${k}"]`);
   });
-  const filterAll = $('[data-filter-all]');
-  if (filterAll) filterAll.onclick = () => { state.filters.clear(); render(); };
-  const filterClear = $('[data-filter-clear]');
-  if (filterClear) filterClear.onclick = () => { state.filters.clear(); render(); };
+  const clear = $('[data-filter-clear]');
+  if (clear) clear.onclick = () => { state.filters.clear(); updatePicker('.filter-head'); };
+  const reset = $('[data-reset]');
+  if (reset) reset.onclick = () => {
+    state.filters.clear();
+    state.minutes = 0;
+    state.mood = null;
+    updatePicker('[data-minutes="0"]');
+  };
+  const next = $('[data-next]');
+  if (next) next.onclick = () => {
+    const pool = recommendationPool(filteredRoutes());
+    const current = pool.findIndex(r => r.id === $('.hero-title').dataset.route);
+    state.picked = pool.length ? pool[(current + 1) % pool.length].id : null;
+    render();
+    $('[data-next]')?.focus({ preventScroll: true });
+  };
   $$('[data-route]').forEach(c => {
     c.onclick = () => openRoute(c.dataset.route);
     c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRoute(c.dataset.route); } };
