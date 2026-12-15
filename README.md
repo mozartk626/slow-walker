@@ -20,9 +20,9 @@
 ├── gps.js / gps-ui.js   实时 GPS 轨迹
 ├── onboarding.js        首次进入的三步引导
 ├── manifest.webmanifest PWA 清单
-├── icon.svg             Stride 图标源文件
+├── icon.svg             Adagio 和小黄蝶的矢量图标
 ├── icons/               导出的全套图标与启动图
-└── art/                 三幅插画
+└── art/                 品牌插画
 ```
 
 ## 本地预览

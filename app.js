@@ -1,8 +1,6 @@
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
-const BRAND_MARK = `<svg viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg"><g opacity=".97"><ellipse cx="34" cy="56" rx="9" ry="13" fill="currentColor" transform="rotate(-14 34 56)"/><circle cx="29" cy="36" r="3.1" fill="currentColor"/><circle cx="35.5" cy="33.5" r="3.4" fill="currentColor"/><circle cx="42" cy="33.5" r="3.2" fill="currentColor"/><circle cx="47.5" cy="36.5" r="2.6" fill="currentColor"/></g></svg>`;
-
 const ICONS = {
   wind: '<path d="M3 8h9a3 3 0 1 0-3-3M3 12h13a3 3 0 1 1-3 3M3 16h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
   leaf: '<path d="M4 20c0-8 5-13 13-13 0 8-5 13-13 13Zm0 0 8-8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',

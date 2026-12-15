@@ -1,18 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
-  <rect width="96" height="96" rx="22" fill="#FFFAF4"/>
-  <g opacity=".97">
-    <ellipse cx="34" cy="56" rx="9" ry="13" fill="#D56C4F" transform="rotate(-14 34 56)"/>
-    <circle cx="29" cy="36" r="3.1" fill="#D56C4F"/>
-    <circle cx="35.5" cy="33.5" r="3.4" fill="#D56C4F"/>
-    <circle cx="42" cy="33.5" r="3.2" fill="#D56C4F"/>
-    <circle cx="47.5" cy="36.5" r="2.6" fill="#D56C4F"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1254" height="1254" viewBox="0 0 1254 1254" role="img" aria-labelledby="title">
+  <title id="title">Slow Walker · Adagio 和小黄蝶</title>
+  <rect width="1254" height="1254" fill="#0C5045"/>
+  <path fill="#E13C28" d="M353 965C508 1156 848 1092 867 842L638 799Z"/>
+  <path fill="#FFF7EA" d="M448 365C449 304 473 218 504 217C535 217 604 278 663 364C783 369 790 451 852 420C895 395 933 365 972 374C1048 447 1010 614 903 714C954 778 944 866 890 908C890 882 880 858 867 844C849 956 671 1057 503 1004C524 989 537 967 542 948C468 1014 307 1007 254 910C296 910 330 886 355 848C268 888 164 844 152 749C221 756 242 681 300 666C227 663 187 614 184 561C217 577 261 571 290 551C246 482 249 309 301 305C330 302 388 325 448 365Z"/>
+  <path fill="#F9AC94" d="M356 524C332 481 316 374 339 372C358 369 426 415 458 454C421 463 381 491 356 524ZM531 401C524 353 524 288 540 287C556 286 603 332 625 362C594 365 562 379 531 401Z"/>
+  <g fill="#202021">
+    <path d="M669 537C674 461 749 439 785 481C792 489 786 494 777 490C730 474 698 507 681 540C677 548 668 546 669 537Z"/>
+    <path d="M834 560C829 552 835 547 844 551C888 570 941 536 965 498C970 490 979 494 976 504C952 580 861 603 834 560Z"/>
+    <path d="M928 417C910 386 947 360 975 366C1004 373 1016 439 988 447C967 453 939 438 928 417Z"/>
   </g>
-  <g opacity=".62">
-    <ellipse cx="63" cy="40" rx="8" ry="11.5" fill="#F7A468" transform="rotate(10 63 40)"/>
-    <circle cx="58" cy="23" r="2.7" fill="#F7A468"/>
-    <circle cx="63.5" cy="20.5" r="3" fill="#F7A468"/>
-    <circle cx="69" cy="21" r="2.8" fill="#F7A468"/>
-    <circle cx="73.5" cy="24" r="2.3" fill="#F7A468"/>
-  </g>
-  <path d="M38 62c4-6 8-10 13-14" stroke="#7AAF97" stroke-width="2" stroke-linecap="round" stroke-dasharray="1.5 4" opacity=".75" fill="none"/>
+  <circle cx="969" cy="389" r="10" fill="#FFF7EA"/>
+  <path fill="#FFC234" d="M997 335C941 285 966 181 1011 177C1038 175 1066 232 1052 272C1045 293 1026 315 1008 332C1033 309 1056 276 1094 279C1178 285 1104 400 997 335Z"/>
 </svg>

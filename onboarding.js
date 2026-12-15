@@ -41,7 +41,7 @@ function startOnboarding(edit = false) {
       <div class="ob-step ob-welcome">
         <div class="ob-art"><img src="art/welcome.webp" alt="Adagio 和树荫下的小黄蝶"></div>
         <div class="ob-body">
-          <div class="ob-logo">Slow <i>Walker</i></div>
+          <div class="ob-logo"><img class="brand-mark" src="icon.svg?v=adagio" width="32" height="32" alt="">Slow <i>Walker</i></div>
           <h1 class="ob-title">今天，跟着鼻子走。</h1>
           <p class="ob-sub">我是 Adagio。和狗狗一起挑条新加坡的小路，沿途拍张照，回来写一句散步日记。</p>
           <button class="ob-cta" data-ob-next>认识一下吧</button>

@@ -102,7 +102,6 @@ small { font-size: 11.5px; }
 /* 往下滚时收紧，把空间让给内容 */
 .topbar.compact { padding: 8px 20px 8px; }
 .topbar.compact .brand-mark { width: 24px; height: 24px; }
-.topbar.compact .brand-mark svg { width: 15px; height: 15px; }
 .topbar.compact .brand { font-size: 14px; }
 .topbar.compact .wx { margin-top: 6px; padding: 7px 10px; }
 .topbar.compact .wx-sub { display: none; }
@@ -118,10 +117,8 @@ small { font-size: 11.5px; }
   text-transform: none; letter-spacing: 0; color: var(--brick); margin-left: 1px; }
 .brand span { font-family: var(--font); color: var(--ink-3); font-weight: 500;
   font-size: 11px; letter-spacing: .04em; text-transform: none; margin-left: 2px; }
-.brand-mark { width: 28px; height: 28px; flex: none; display: grid; place-items: center;
-  border-radius: 50%; background: var(--surface-2); color: var(--brick);
-  box-shadow: inset 0 0 0 1px var(--line); }
-.brand-mark svg { width: 18px; height: 18px; }
+.brand-mark { width: 32px; height: 32px; flex: none; display: block; border-radius: 25%; }
+.ob-logo .brand-mark { margin-right: 3px; }
 .clock { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 
 .topbar-account {
