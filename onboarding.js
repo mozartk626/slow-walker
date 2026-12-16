@@ -34,6 +34,7 @@ function startOnboarding(edit = false) {
     el.remove();
     render();
     window.scrollTo(0, 0);
+    if (save && !edit && !HOME.configured) openHomePicker();
   }
   function step(n) {
     el.scrollTop = 0;
@@ -52,7 +53,7 @@ function startOnboarding(edit = false) {
         <div class="ob-body">
           <div class="ob-tools">
             <button data-ob-back>${edit ? '取消' : '‹ 返回'}</button>
-            <span>${edit ? '散步偏好' : n + ' / 2'}</span>
+            <span>${edit ? '散步偏好' : n + (HOME.configured ? ' / 2' : ' / 3')}</span>
             ${edit ? '<span></span>' : '<button data-ob-skip>跳过设置</button>'}
           </div>
           <img class="ob-dog" src="art/${n === 1 ? 'hello' : 'leash'}.webp" alt="">
@@ -66,7 +67,7 @@ function startOnboarding(edit = false) {
             <div class="preferences">${PREFERENCES.map(([k,label]) => `
               <button data-pref="${k}" aria-pressed="${prefs.has(k)}">${label}</button>`).join('')}</div>
           `}
-          <button class="ob-cta" data-ob-next>${n === 1 ? '下一步' : edit ? '保存偏好' : '看看今天的推荐'}</button>
+          <button class="ob-cta" data-ob-next>${n === 1 ? '下一步' : edit ? '保存偏好' : HOME.configured ? '看看今天的推荐' : '下一步 · 选出发地'}</button>
           <p class="ob-caption">偏好保存在这台设备上，可在「我们」修改。</p>
         </div>
       </div>`;

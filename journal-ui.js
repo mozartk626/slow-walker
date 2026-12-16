@@ -162,67 +162,85 @@ function ageLabel(v) {
   return m ? `${y} 岁 ${m} 个月` : `${y} 岁`;
 }
 
-/* 资料页里「常用出发地」编辑器：搜地名 → 用户点选 → 存本地并刷新顶部 */
 function bindHomeEditor() {
-  const btn = $('[data-edit-home]');
-  const box = $('#p-home-search');
-  const q = $('#p-home-q');
-  const results = $('#p-home-results');
-  const labelEl = $('#p-home-label');
-  if (!btn || !box || !q || !results) return;
+  const button = $('[data-edit-home]');
+  if (button) button.onclick = openHomePicker;
+}
 
-  const setHome = (label, lat, lng) => {
+function openHomePicker() {
+  if ($('#home-picker')) return;
+  const owner = walkOwner();
+  const dialog = document.createElement('dialog');
+  dialog.id = 'home-picker';
+  dialog.setAttribute('aria-labelledby','home-title');
+  dialog.innerHTML = `
+    <div class="ob-tools"><b>常用出发地</b><button data-dismiss autofocus>${HOME.configured ? '取消' : '暂时跳过'}</button></div>
+    <h2 id="home-title">你们平时从哪里出发？</h2>
+    <p>选家附近的街区就好，不需要门牌号。用来推荐附近路线和显示当地天气，选择保存在这台设备上。</p>
+    <form class="ob-home-search">
+      <input type="search" placeholder="搜街区或地铁站，如 Punggol" aria-label="搜索出发地" autocomplete="off" maxlength="90">
+      <button type="submit">搜索</button>
+    </form>
+    <p class="ob-home-tip">下方可直接选区。点搜索会把关键词发给 OpenStreetMap 查找更多地点。</p>
+    <div class="ob-home-results" aria-live="polite"></div>
+    ${HOME.configured ? '<button data-remove-home>清除常用出发地</button>' : ''}`;
+  document.body.appendChild(dialog);
+  const input = $('input',dialog);
+  const results = $('.ob-home-results',dialog);
+  const valid = () => dialog.isConnected && owner === walkOwner();
+  dialog.onclose = () => dialog.remove();
+  $('[data-dismiss]',dialog).onclick = () => dialog.close();
+  function choose(place) {
+    if (!valid()) return;
     try {
-      walkStorage.setItem('walk:home', label);
-      walkStorage.setItem('walk:home_lat', String(lat));
-      walkStorage.setItem('walk:home_lng', String(lng));
-    } catch {}
-    if (labelEl) labelEl.textContent = label;
-    if (typeof applyHome === 'function') applyHome();
-    box.hidden = true;
-    q.value = '';
-    results.innerHTML = '';
-    if (typeof loadWeather === 'function') loadWeather();
-  };
-
-  btn.onclick = () => {
-    box.hidden = !box.hidden;
-    if (!box.hidden) { q.value = ''; results.innerHTML = ''; setTimeout(() => q.focus(), 60); }
-  };
-
-  let timer = null;
-  const search = async () => {
-    const text = (q.value || '').trim();
-    if (text.length < 2) { results.innerHTML = ''; return; }
-    results.innerHTML = `<p class="ob-home-tip">正在找…</p>`;
-    try {
-      const r = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&countrycodes=sg&limit=6&q=${encodeURIComponent(text)}`,
-        { headers: { 'Accept': 'application/json' } }
-      );
-      const list = await r.json();
-      if (!Array.isArray(list) || !list.length) {
-        results.innerHTML = `<p class="ob-home-tip">没找到，换个说法试试</p>`;
-        return;
+      for (const [i,key] of ['walk:home','walk:home_lat','walk:home_lng'].entries()) {
+        if (place) walkStorage.setItem(key, String(place[i]));
+        else walkStorage.removeItem(key);
       }
-      results.innerHTML = list.map((it, i) => {
-        const main = (it.display_name || '').split(',').slice(0, 2).join(' · ');
-        const sub = (it.display_name || '').split(',').slice(2, 4).join(', ');
-        return `<button type="button" class="ob-home-result" data-i="${i}">
-          <b>${escapeHTML(main)}</b><span>${escapeHTML(sub)}</span></button>`;
-      }).join('');
-      $$('[data-i]', results).forEach(b => {
-        b.onclick = () => {
-          const it = list[Number(b.dataset.i)];
-          const main = (it.display_name || '').split(',').slice(0, 2).join(' · ');
-          setHome(main, Number(it.lat), Number(it.lon));
-        };
-      });
     } catch {
-      results.innerHTML = `<p class="ob-home-tip">网络没通，稍后再试</p>`;
+      results.textContent = '浏览器无法保存设置，请检查存储权限。';
+      return;
+    }
+    dialog.close();
+    applyHome();
+    Object.assign(state, {picked:null, range:'all', nearby:false, weather:null, wxState:'loading'});
+    render();
+    loadWeather();
+  }
+  const remove = $('[data-remove-home]',dialog);
+  if (remove) remove.onclick = () => choose(null);
+  function display(list) {
+    results.innerHTML = list.map(([name],i) =>
+      `<button class="ob-home-result" data-area="${i}">${escapeHTML(name)}</button>`).join('') ||
+      '<p class="ob-home-tip">没有匹配的区域。试试搜索附近的地铁站。</p>';
+    $$('[data-area]',results).forEach(b => b.onclick = () => choose(list[Number(b.dataset.area)]));
+  }
+  let request = 0;
+  input.oninput = () => {
+    request++;
+    display(HOME_AREAS.filter(([name]) => name.toLowerCase().includes(input.value.trim().toLowerCase())));
+    results.scrollTop = 0;
+  };
+  $('form',dialog).onsubmit = async e => {
+    e.preventDefault();
+    const query = input.value.trim();
+    if (query.length < 2) return input.oninput();
+    const exact = HOME_AREAS.filter(([name]) => name.toLowerCase() === query.toLowerCase());
+    if (exact.length) return display(exact);
+    const current = ++request;
+    results.textContent = '正在查找…';
+    try {
+      const res = await fetch('https://nominatim.openstreetmap.org/search?format=json&countrycodes=sg&limit=6&q=' + encodeURIComponent(query));
+      const rows = await res.json();
+      if (!valid() || current !== request) return;
+      display(rows.map(r => [r.display_name.split(',').slice(0,2).join(' · '), Number(r.lat), Number(r.lon)])
+        .filter(([,lat,lng]) => Number.isFinite(lat) && Number.isFinite(lng)));
+    } catch {
+      if (valid() && current === request) results.textContent = '搜索暂时不可用，清空输入即可从街区列表选择。';
     }
   };
-  q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 420); });
+  display(HOME_AREAS);
+  dialog.showModal();
 }
 
 /* ---------------- 个人页 ---------------- */
@@ -315,14 +333,10 @@ function renderProfile() {
     <div class="ob-home-box">
       <div class="ob-home-state">
         <span class="ob-home-dot ok"></span>
-        <span id="p-home-label">${escapeHTML(walkStorage.getItem('walk:home') || '尚未设置，默认显示新加坡示例区域')}</span>
+        <span id="p-home-label">${escapeHTML(walkStorage.getItem('walk:home') || '尚未设置，正在浏览全岛路线')}</span>
       </div>
       <div class="ob-home-actions">
         <button type="button" class="ob-home-change" data-edit-home>改一下位置</button>
-      </div>
-      <div class="ob-home-search" id="p-home-search" hidden>
-        <input id="p-home-q" type="search" placeholder="输入地名，例如 Tanglin / 东海岸" autocomplete="off">
-        <div class="ob-home-results" id="p-home-results"></div>
       </div>
     </div>
   </div>

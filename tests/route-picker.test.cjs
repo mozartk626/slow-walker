@@ -5,7 +5,7 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const vm = require('node:vm');
 
-function picker() {
+function picker(home = false) {
   const source = readFileSync(join(__dirname, '..', 'app.js'), 'utf8');
   const routes = [
     { id: 'a', walkMin: 40, shadePct: 70, transit: 'none', offleash: true, covered: true, verified: false },
@@ -15,7 +15,7 @@ function picker() {
   const state = { filters: new Set(), visited: new Set() };
   const logic = source.slice(source.indexOf('function pawRisk'), source.indexOf('/* ---------------- views'));
   const today = source.slice(source.indexOf('function todayPool'), source.indexOf('function renderToday'));
-  const api = vm.runInNewContext(logic + today + '\n({ filteredRoutes, recommendationPool, todayPool, pawRisk, scoreRoute })', { state, ROUTES: routes });
+  const api = vm.runInNewContext(logic + today + '\n({ filteredRoutes, recommendationPool, todayPool, pawRisk, scoreRoute })', { state, ROUTES: routes, HOME: { configured:home }, routeHomeKm: r => r.km ?? null });
   return { state, routes, ...api };
 }
 
@@ -68,4 +68,19 @@ test('without preferences shade and duration affect ranking', () => {
   const route = routes[2];
   assert(scoreRoute(route) > scoreRoute({...route, shadePct: 10}));
   assert(scoreRoute(route) > scoreRoute({...route, walkMin: 60}));
+});
+
+test('home range is enforced before verification, including in rain', () => {
+  const { state, routes, todayPool, filteredRoutes } = picker(true);
+  routes[0].km = 2;
+  routes[1].km = 5;
+  routes[2].km = 9;
+  state.weather = {rainRisk:0.9};
+  assert.deepEqual(Array.from(todayPool(),r => r.id), ['a']);
+  for (const [range,id] of [['local','a'],['near','b'],['far','c']]) {
+    state.range = range;
+    assert.deepEqual(filteredRoutes().map(r => r.id), [id]);
+  }
+  routes[0].km = null;
+  assert.equal(todayPool().length,0);
 });

@@ -42,7 +42,7 @@ const state = {
   tab: 'today',
   favorites: new Set(store.get('favorites', [])),
   preferences: store.get('preferences', []),
-  nearby: false, onlySaved: false, mapOpen: false,
+  range: 'all', nearby: false, onlySaved: false, mapOpen: false,
   mood: null,
   minutes: 0,
   picked: null,
@@ -97,6 +97,12 @@ function rainRisk(forecast) {
 let weatherRequest = 0;
 async function loadWeather() {
   const request = ++weatherRequest;
+  if (!HOME.configured) {
+    state.weather = null;
+    state.wxState = 'unset';
+    renderWeather();
+    return;
+  }
   try {
     const [fcast, temp, uv] = await Promise.all([
       fetch('https://api.data.gov.sg/v1/environment/2-hour-weather-forecast').then(r => r.json()),
@@ -115,9 +121,8 @@ async function loadWeather() {
       const d = Math.hypot(loc.latitude - HOME.lat, loc.longitude - HOME.lng);
       if (d < nearD) { nearD = d; nearest = m.name; }
     }
-    const area = (nearest && item.forecasts.find(f => f.area === nearest))
-      || item.forecasts.find(f => f.area === 'Tanglin')
-      || item.forecasts.find(f => f.area === 'City');
+    const area = item.forecasts.find(f => f.area === nearest);
+    if (!area?.forecast) throw new Error('Missing local forecast');
     const risk = rainRisk(area?.forecast);
 
     const st = temp.data.stations;
@@ -135,7 +140,7 @@ async function loadWeather() {
     if (!Number.isFinite(best) || !Number.isFinite(uvIdx)) throw new Error('Missing weather observation');
     state.weather = {
       forecast: area?.forecast || '—',
-      area: area?.area || nearest || 'Tanglin',
+      area: area.area,
       rainRisk: risk,
       airC: best,
       uv: uvIdx,
@@ -166,6 +171,11 @@ function renderWeather() {
   if (!el) return;
   const w = state.weather;
 
+  if (state.wxState === 'unset') {
+    el.innerHTML = '<button class="home-prompt" data-edit-home>选择家附近的街区，查看当地天气 ›</button>';
+    el.firstElementChild.onclick = openHomePicker;
+    return;
+  }
   if (state.wxState === 'loading') {
     el.innerHTML = `<span class="wx-dot"></span><span class="wx-line">正在取 NEA 天气…</span>`;
     return;
@@ -256,8 +266,38 @@ const routeFilters = [
   ['new', '没去过', r => !state.visited.has(r.id)]
 ];
 
+function inRange(km, range) {
+  if (!range || range === 'all') return true;
+  if (!Number.isFinite(km)) return false;
+  if (range === 'local') return km <= 2;
+  if (range === 'near') return km > 2 && km <= 5;
+  return km > 5;
+}
+
+function parksInRange(range) {
+  if (!HOME.configured) return [];
+  return PET_PARKS.map(park => ({...park, km:haversineM(HOME,park)/1000}))
+    .filter(p => inRange(p.km, range)).sort((a,b) => a.km-b.km);
+}
+
+function parkIdeas(parks, today = false) {
+  if (!parks.length) return '';
+  const card = p => `<div class="park-row">
+    <div><b>${escapeHTML(p.name)}</b><small>直线约 ${p.km.toFixed(1)} km · <a href="${p.url}" target="_blank" rel="noopener">NParks ↗</a></small></div>
+    <a class="park-map" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.name + ', Singapore')}" target="_blank" rel="noopener" aria-label="查看 ${escapeHTML(p.name)} 地图">地图 ↗</a>
+  </div>`;
+  const limit = today ? 2 : 3;
+  return `<section class="park-ideas">
+    <h3>${today ? '家附近的散步去处' : '也可以去这些公园'}</h3>
+    <p>NParks 宠物友好名录 · 距离按公园参考点估算，开放路段请看园方公告。</p>
+    ${parks.slice(0,limit).map(card).join('')}
+    ${parks.length > limit ? `<details><summary>再看 ${parks.length-limit} 个去处</summary>${parks.slice(limit).map(card).join('')}</details>` : ''}
+  </section>`;
+}
+
 function filteredRoutes() {
   return ROUTES.filter(r =>
+    (!state.range || state.range === 'all' || inRange(routeHomeKm(r),state.range)) &&
     (!state.onlySaved || state.favorites.has(r.id)) &&
     (!state.minutes || (r.walkMin > 0 && r.walkMin <= state.minutes)) &&
     (state.mood !== 'run' || r.offleash) &&
@@ -420,7 +460,8 @@ function toggleFavorite(id) {
 }
 
 function todayPool() {
-  const sorted = [...ROUTES].sort((a,b) => scoreRoute(b) - scoreRoute(a));
+  const local = HOME.configured ? ROUTES.filter(r => inRange(routeHomeKm(r),'local')) : [...ROUTES];
+  const sorted = local.sort((a,b) => scoreRoute(b) - scoreRoute(a));
   const wet = state.weather?.rainRisk > 0.5;
   const covered = wet ? sorted.filter(confirmedCover) : [];
   if (covered.length) return covered;
@@ -437,6 +478,7 @@ function todayPool() {
 
 function renderToday() {
   const dogName = journal.profile?.dog_name || localDogName();
+  const parks = parksInRange('local');
   const pool = todayPool();
   const top = pool.find(r => r.id === state.picked) || pool[0];
   const caution = state.weather?.rainRisk > 0.5 || pawRisk(state.weather);
@@ -449,8 +491,10 @@ function renderToday() {
     <img src="art/adagio.webp" alt="">
   </section>
   <div class="routes">
-    ${top ? heroRouteCard(top, pool.length > 1) : '<div class="first-walk">暂时没有可选路线</div>'}
-    <button class="more-toggle" data-explore>探索更多路线 →</button>
+    <button class="home-line" data-edit-home>${HOME.configured ? `<b>${escapeHTML(shortLabel(HOME.label))} · 2 km 内</b><span>换出发地 ›</span>` : '<b>全岛精选</b><span>设置出发地 ›</span>'}</button>
+    ${top ? heroRouteCard(top, pool.length > 1) : `<p class="local-empty">${HOME.configured ? '2 km 内还没有收录路线。' : '还没有收录路线。'}${parks.length ? '可以先看看附近的公园。' : caution ? '可以先收藏下次想走的地方。' : '试试沿熟悉的小路走 10 分钟再原路返回，用 GPS 存成自己的路线。'}</p>`}
+    ${parkIdeas(parks,true)}
+    <button class="more-toggle" data-explore>还可以去哪里？ →</button>
   </div>
   <p class="footnote">新加坡 · 天气来自 NEA，路面温度为估算值。路线及设施请以现场标识为准。</p>`;
 }
@@ -461,9 +505,13 @@ function renderExplore() {
   const activeFilters = state.filters.size;
   const rain = state.mood === 'rain';
   const results = rain ? recommendationPool(list) : list;
+  const parks = !state.nearby && !state.mood && !activeFilters && !state.minutes && !state.onlySaved
+    ? parksInRange(state.range) : [];
   return `
   <div class="walk-intro"><h1>探索新加坡</h1>
-    <p>按心情挑路，或看看离你最近的起点。</p></div>
+    <p>${HOME.configured && !state.nearby ? '从 ' + escapeHTML(shortLabel(HOME.label)) + ' 出发 · 按直线距离筛选' : '按心情挑路，或看看离你最近的起点。'}</p></div>
+  ${HOME.configured ? `<div class="range-tabs">${[['local','2 km 内'],['near','2–5 km'],['far','5 km 外'],['all','全岛']].map(([key,label]) =>
+    `<button data-range="${key}" aria-pressed="${!state.nearby && state.range === key}">${label}</button>`).join('')}</div>` : ''}
   <div class="explore-tools">
     <button data-near aria-pressed="${state.nearby}">${HERE.state === 'locating' ? '定位中…' : '附近路线'}</button>
     <button data-saved aria-pressed="${state.onlySaved}">收藏 ${state.favorites.size}</button>
@@ -471,6 +519,7 @@ function renderExplore() {
   </div>
   ${HERE.state === 'denied' || HERE.state === 'unsupported' ? '<p class="near-note">无法定位，仍可按心情和时长找路线。</p>' : ''}
   ${state.nearby ? '<p class="near-note">按当前位置到起点的直线距离排序，位置仅用于本次浏览。</p>' : ''}
+  ${state.range !== 'all' ? parkIdeas(parks) : ''}
   ${state.mapOpen && results.length ? exploreMap(results) : ''}
   <div class="moods">
     <h2>今天想怎么走？</h2>
@@ -502,6 +551,7 @@ function renderExplore() {
   <div class="routes">
     <div class="routes-head"><h3>${rain ? '已确认有盖' : '可选路线'}</h3><em aria-live="polite">${results.length} 条</em></div>
     ${results.map(r => `<div class="result-wrap">${routeCard(r)}${favoriteButton(r)}</div>`).join('')}
+    ${state.range === 'all' ? parkIdeas(parks) : ''}
     ${!results.length ? `<div class="empty">${rain ? '目前没有符合条件且已确认有盖的路线，等雨停再出门吧。' : state.onlySaved && !state.favorites.size ? '点路线旁的「收藏」，下次就能在这里找到。' : '没有符合条件的路线。'}<br><button class="pick-next" data-reset>查看全部路线</button></div>` : ''}
   </div>`;
 }
@@ -708,8 +758,8 @@ function accountStripHTML() {
 function openGoogleNav(r) {
   const dest = routeStart(r);
   if (!dest) { alert('还没有这条路线的起点。'); return; }
-  const origin = HOME.configured && !(state.tab === 'explore' && state.nearby) ? `&origin=${HOME.lat},${HOME.lng}` : '';
-  window.open(`https://www.google.com/maps/dir/?api=1${origin}&destination=${dest.lat},${dest.lng}&travelmode=walking`, '_blank', 'noopener');
+  // A district reference point is not a navigation origin. Let Maps locate the walker.
+  window.open(`https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lng}&travelmode=walking`, '_blank', 'noopener');
 }
 
 /* ---------------- detail sheet ---------------- */
@@ -729,15 +779,14 @@ function openRoute(id, opts = {}) {
   const sheet = $('#sheet');
 
   const visited = state.visited.has(r.id);
-  const startName = HOME.configured && !(state.tab === 'explore' && state.nearby) ? escapeHTML(shortLabel(HOME.label)) : '当前位置';
+  const startName = '当前位置';
 
   const tl = [];
   tl.push(`<div class="tl-item home">
     <p class="tl-name">${startName}</p>
-    <p class="tl-meta">出发 · 0 分钟</p>
+    <p class="tl-meta">到起点的步行时间请看导航</p>
   </div>`);
 
-  let acc = 0;
   if (r.mine && !r.waypoints.length) {
     // 自建路线没有地名途经点：用轨迹本身说一句话
     tl.push(`<div class="tl-item">
@@ -747,12 +796,10 @@ function openRoute(id, opts = {}) {
   }
   r.waypoints.forEach((w, i) => {
     const p = PLACES[w];
-    const share = Math.round((r.walkMin * 0.82) / r.waypoints.length);
-    acc += share;
     const wtr = WATER.filter(x => x.placeId === w);
     tl.push(`<div class="tl-item ${wtr.length ? 'water' : ''}">
       <p class="tl-name">${p.name}</p>
-      <p class="tl-meta">约 ${acc} 分钟 · ${p.type === 'park' ? '公园' : p.type === 'gate' ? '园门' : p.type === 'beach' ? '海边' : p.type === 'trail' ? '步道' : '街区'}</p>
+      <p class="tl-meta">${i ? '途经' : '路线起点'} · ${p.type === 'park' ? '公园' : p.type === 'gate' ? '园门' : p.type === 'beach' ? '海边' : p.type === 'trail' ? '步道' : '街区'}</p>
       ${wtr.map(x => `<p class="tl-note ${x.bowl === 'confirmed' ? 'bowl' : ''}">${x.bowl === 'confirmed' ? '水碗' : '饮水提醒'} · ${x.name} — ${x.note}</p>`).join('')}
     </div>`);
   });
@@ -760,7 +807,7 @@ function openRoute(id, opts = {}) {
   if (r.transit === 'grab-home' || r.transit === 'grab-both') {
     tl.push(`<div class="tl-item warnpt">
       <p class="tl-name">打车回</p>
-      <p class="tl-meta">GrabPet · 约 ${Math.max(8, Math.round(r.distanceKm * 3))} 分钟</p>
+      <p class="tl-meta">GrabPet · 行程以叫车软件为准</p>
       <p class="tl-note">叫车前，请确认车型可以搭载你的狗狗。</p>
     </div>`);
   }
@@ -871,7 +918,7 @@ function weatherBlock(r) {
   const wet = w.rainRisk > 0.5;
   const hot = pawRisk(w);
   const lines = [];
-  lines.push(`两小时预报：${forecastText(w.forecast)}。路面温度约 ${Math.round(w.pavementC)}°C，仅供参考。`);
+  lines.push(`${escapeHTML(w.area || "出发地")} 两小时预报：${forecastText(w.forecast)}。路面温度约 ${Math.round(w.pavementC)}°C，仅供参考。`);
   if (wet) lines.push('可能有雨，留意天气变化。树荫不能替代有盖步道。');
   if (hot) lines.push('路面可能烫脚，建议等路面降温后再出门。');
   return `<div class="note-box ${wet || hot ? 'caution' : 'info'}">${icon('info')}<span>${lines.join(' ')}</span></div>`;
@@ -916,7 +963,19 @@ function render() {
   showDraft();
   $$('[data-fav]', main).forEach(b => b.onclick = () => toggleFavorite(b.dataset.fav));
   const explore = $('[data-explore]');
-  if (explore) explore.onclick = () => $('[data-tab="explore"]').click();
+  if (state.tab === 'today') $('.home-line',main).onclick = openHomePicker;
+  if (explore) explore.onclick = () => {
+    const near = HOME.configured && (parksInRange('near').length || ROUTES.some(r => inRange(routeHomeKm(r),'near')));
+    Object.assign(state, {range:HOME.configured ? (near ? 'near' : 'far') : 'all',
+      nearby:false, minutes:0, mood:null, onlySaved:false, mapOpen:false});
+    state.filters.clear();
+    $('[data-tab="explore"]').click();
+  };
+  $$('[data-range]').forEach(b => b.onclick = () => {
+    state.nearby = false;
+    state.range = b.dataset.range;
+    render();
+  });
   const saved = $('[data-saved]');
   if (saved) saved.onclick = () => { state.onlySaved = !state.onlySaved; render(); };
   const map = $('[data-map]');
@@ -928,6 +987,7 @@ function render() {
     locateHere(() => {
       if (owner !== walkOwner()) return;
       state.nearby = HERE.state === 'ok';
+      if (state.nearby) state.range = 'all';
       if (state.tab === 'explore') render();
     });
   };
@@ -959,6 +1019,8 @@ function render() {
   const reset = $('[data-reset]');
   if (reset) reset.onclick = () => {
     state.filters.clear();
+    state.range = 'all';
+    state.nearby = false;
     state.onlySaved = false;
     state.minutes = 0;
     state.mood = null;

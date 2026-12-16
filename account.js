@@ -32,13 +32,14 @@ try { localStorage.removeItem('walk:pendingPw'); } catch {}
 async function switchWalkOwner() {
   const owner = walkOwner();
   document.querySelector('#onboarding')?.remove();
+  document.querySelector('#home-picker')?.remove();
   Object.assign(journal, { profile: null, walks: [], spots: [], loaded: false });
   Object.assign(HERE, { lat: null, lng: null, label: null, state: 'idle' });
   ROUTES.splice(0, ROUTES.length, ...ROUTES_SEED);
   trackList = []; localPendingCount = 0;
   Object.assign(state, { visited: new Set(store.get('visited', [])), picked: null,
     favorites: new Set(store.get('favorites', [])), preferences: store.get('preferences', []),
-    filters: new Set(), minutes: 0, mood: null, nearby: false, onlySaved: false,
+    filters: new Set(), range: 'all', minutes: 0, mood: null, nearby: false, onlySaved: false,
     weather: null, wxState: 'loading', tab: 'today', route: null });
   applyHome();
   render();

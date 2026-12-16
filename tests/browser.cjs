@@ -52,6 +52,36 @@ const path = require('node:path');
     await click('[data-ob-next]');
     await snap('preferences');
     await click('[data-ob-next]');
+    await snap('area');
+    await page.fill('#home-picker input','Punggol');
+    await click('[data-area="0"]');
+    await snap('punggol');
+    assert.deepEqual(await page.evaluate(() => {
+      const saved = Routes.fromRow({id:'my-walk',source:'track',verified:true,path:[{lat:HOME.lat,lng:HOME.lng}]});
+      ROUTES.push(saved);
+      try { return [routeHomeKm(saved),todayPool()[0].id]; }
+      finally { ROUTES.pop(); }
+    }),[0,'my-walk']);
+    await page.reload();
+    await page.waitForSelector('.park-ideas');
+    assert.equal(await page.evaluate(() => HOME.label),'Punggol');
+    assert.match(await page.innerText('.park-ideas'),/Punggol Waterway/);
+    assert.equal(await page.locator('.hero-card').count(),0);
+    await click('[data-explore]');
+    assert.equal(await page.getAttribute('[data-range=near]','aria-pressed'),'true');
+    await snap('further');
+    await click('[data-range=far]');
+    assert(await page.evaluate(() => filteredRoutes().every(r => routeHomeKm(r)>5)));
+    await click('[data-tab=today]');
+    await click('.home-line');
+    await page.fill('#home-picker input','Tanglin');
+    await click('[data-area="0"]');
+    await snap('tanglin');
+    await click('[data-nav-this]');
+    assert(!/origin=/.test(await page.evaluate(() => navigationURL)));
+    assert(await page.evaluate(() => todayPool().length && todayPool().every(r => routeHomeKm(r)<=2)));
+    await click('.home-line');
+    await click('[data-remove-home]');
     await page.evaluate(() => {
       state.preferences = [];
       state.weather = {area:'Tanglin',forecast:'Partly Cloudy', rainRisk:0.15, pavementC:38, airC:29, uv:3};

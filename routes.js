@@ -264,27 +264,16 @@ const Routes = (() => {
 })();
 
 /* ---------------- 离家距离 ---------------- */
-// 每条路线和「家」的直线距离，用 waypoints 里第一个地点的坐标估算。
-// 打车/开车去的那种（transit = grab-*）显示「离家 X km」，走路能到的显示「家门口」。
+// Use the first waypoint or the first recorded GPS point.
 function routeHomeKm(r) {
-  const w = (r.waypoints || [])[0];
-  const p = w && typeof PLACES !== 'undefined' ? PLACES[w] : null;
-  if (!p || p.lat == null) return null;
-  const R = 6371;
-  const toRad = d => d * Math.PI / 180;
-  const dLat = toRad(p.lat - HOME.lat);
-  const dLng = toRad(p.lng - HOME.lng);
-  const a = Math.sin(dLat / 2) ** 2 +
-            Math.cos(toRad(HOME.lat)) * Math.cos(toRad(p.lat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(a));
+  const p = routeStart(r);
+  return HOME.configured && Number.isFinite(p?.lat) && Number.isFinite(p?.lng)
+    ? haversineM(HOME, p) / 1000 : null;
 }
 
-/* 「离家 1.2 km」/「家门口」/ null（算不出） */
 function homeDistText(r) {
   if (!HOME.configured) return null;
   const km = routeHomeKm(r);
   if (km == null) return null;
-  if (km < 0.45) return '家门口';
-  if (km < 1) return `离家 ${Math.round(km * 10) * 100} m`;
-  return `离家 ${km.toFixed(1)} km`;
+  return `距出发地约 ${km.toFixed(1)} km`;
 }

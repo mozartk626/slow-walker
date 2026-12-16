@@ -7,12 +7,8 @@ const walkStorage = {
   removeItem(key) { localStorage.removeItem(walkKey(key)); }
 };
 
-// Seed data for the walk prototype. All distances are real straight-line
-// estimates from Jalan Mutiara (249185); walking times assume ~4.3 km/h on a
-// leashed medium-large dog plus sniffing overhead.
-
-// 默认家位置（onboarding 里用户确认后会覆盖 HOME 的 lat/lng/label）
-const EXAMPLE_HOME = { lat: 1.2955887, lng: 103.8290996, label: '新加坡 · 示例路线', configured: false };
+// The map starts at city scale. Weather and distances require an explicit choice.
+const EXAMPLE_HOME = { lat: 1.3521, lng: 103.8198, label: '新加坡', configured: false };
 
 /* 把用户确认过的家位置读回来，覆盖 HOME，并刷新顶部区域名 */
 const HOME = { ...EXAMPLE_HOME };
@@ -142,7 +138,7 @@ const ROUTES = [
     id: 'r1',
     title: 'Chatsworth 环线',
     mood: ['clear', 'rain'],
-    summary: '出门右转绕一圈回来。几乎没人，全程树荫，不想跟任何人说话就走这条。',
+    summary: '从 Chatsworth 往 Nassim Road 散步。',
     distanceKm: 2.0,
     walkMin: 30,
     shadePct: 88,
@@ -202,7 +198,7 @@ const ROUTES = [
     id: 'r4',
     title: '植物园 Napier 进 · Bukit Timah 出',
     mood: ['green', 'sit'],
-    summary: '你的主力路线。走进去，穿园，出来打车。树荫最厚的一条。',
+    summary: '从 Napier Gate 进园，穿园到 Bukit Timah Gate。',
     distanceKm: 4.1,
     walkMin: 52,
     shadePct: 85,
@@ -380,9 +376,90 @@ const ROUTES = [
   }
 ];
 
-// NEA 2-hour forecast areas that overlap the routes above.
-const NEA_AREAS = ['Tanglin', 'City', 'Bukit Timah', 'Queenstown', 'Bukit Merah', 'Marine Parade'];
-
 // 内置路线的原始快照。启动后 Routes.refresh() 会把 ROUTES 换成
 // 「云端 routes 表 + 用户自建路线」的合并结果；云端挂了就用这份兜底。
 const ROUTES_SEED = ROUTES.slice();
+
+
+// Approximate area labels from NEA via data.gov.sg, not residential addresses.
+// https://api.data.gov.sg/v1/environment/2-hour-weather-forecast
+const HOME_AREAS = [
+  ["Ang Mo Kio", 1.375, 103.839],
+  ["Bedok", 1.321, 103.924],
+  ["Bishan", 1.350772, 103.839],
+  ["Boon Lay", 1.304, 103.701],
+  ["Bukit Batok", 1.353, 103.754],
+  ["Bukit Merah", 1.277, 103.819],
+  ["Bukit Panjang", 1.362, 103.77195],
+  ["Bukit Timah", 1.325, 103.791],
+  ["Central Water Catchment", 1.38, 103.805],
+  ["Changi", 1.357, 103.987],
+  ["Choa Chu Kang", 1.377, 103.745],
+  ["City", 1.292, 103.844],
+  ["Clementi", 1.315, 103.76],
+  ["Geylang", 1.318, 103.884],
+  ["Hougang", 1.361218, 103.886],
+  ["Jalan Bahar", 1.347, 103.67],
+  ["Jurong East", 1.326, 103.737],
+  ["Jurong Island", 1.266, 103.699],
+  ["Jurong West", 1.34039, 103.705],
+  ["Kallang", 1.312, 103.862],
+  ["Lim Chu Kang", 1.423, 103.717332],
+  ["Mandai", 1.419, 103.812],
+  ["Marine Parade", 1.297, 103.891],
+  ["Novena", 1.327, 103.826],
+  ["Pasir Ris", 1.37, 103.948],
+  ["Paya Lebar", 1.358, 103.914],
+  ["Pioneer", 1.315, 103.675],
+  ["Pulau Tekong", 1.403, 104.053],
+  ["Pulau Ubin", 1.404, 103.96],
+  ["Punggol", 1.401, 103.904],
+  ["Queenstown", 1.291, 103.78576],
+  ["Seletar", 1.404, 103.869],
+  ["Sembawang", 1.445, 103.818495],
+  ["Sengkang", 1.384, 103.891443],
+  ["Sentosa", 1.243, 103.832],
+  ["Serangoon", 1.357, 103.865],
+  ["Southern Islands", 1.208, 103.842],
+  ["Sungei Kadut", 1.413, 103.756],
+  ["Tampines", 1.345, 103.944],
+  ["Tanglin", 1.308, 103.813],
+  ["Tengah", 1.374, 103.715],
+  ["Toa Payoh", 1.334304, 103.856327],
+  ["Tuas", 1.294947, 103.635],
+  ["Western Islands", 1.205926, 103.746],
+  ["Western Water Catchment", 1.405, 103.689],
+  ["Woodlands", 1.432, 103.786528],
+  ["Yishun", 1.418, 103.839],
+];
+
+// NParks pet-friendly directory. Coordinates are park reference points, not gates.
+// https://www.nparks.gov.sg/visit/parks/pets
+const PET_PARKS = [
+  ["East Coast Park", 1.3031689999, 103.9206049999, "/visit/parks/park-detail/east-coast-park"],
+  ["Ang Mo Kio Town Garden West", 1.374025, 103.842887, "/visit/parks/park-detail/ang-mo-kio-town-garden-west"],
+  ["Bedok Reservoir Park", 1.339094, 103.92681, "/visit/parks/park-detail/bedok-reservoir-park"],
+  ["Bedok Town Park", 1.3343354, 103.9208701, "/visit/parks/park-detail/bedok-town-park"],
+  ["Bishan-Ang Mo Kio Park", 1.361456, 103.847295, "/visit/parks/park-detail/bishan-ang-mo-kio-park"],
+  ["Bukit Canberra - Themed gardens", 1.4478758, 103.8250121, "/visit/parks/park-detail/bukit-canberra-themed-gardens"],
+  ["Bukit Gombak Park", 1.3673101205, 103.7524397806, "/visit/parks/park-detail/bukit-gombak-park"],
+  ["Choa Chu Kang Park", 1.389139, 103.748433, "/visit/parks/park-detail/choa-chu-kang-park"],
+  ["Clementi Woods Park", 1.298934, 103.767617, "/visit/parks/park-detail/clementi-woods-park"],
+  ["Guillemard Road Open Space", 1.3145409067, 103.8924079027, "/visit/parks/park-detail/guillemard-road-open-space"],
+  ["Katong Park", 1.2971749999, 103.886367, "/visit/parks/park-detail/katong-park"],
+  ["King's Road Park", 1.3168182, 103.8048611, "/visit/parks/park-detail/king&#39;s-road-park"],
+  ["Lower Seletar Reservoir Park", 1.409974, 103.832171, "/visit/parks/park-detail/lower-seletar-reservoir-park"],
+  ["Mayfair Park", 1.341396, 103.7808949999, "/visit/parks/park-detail/mayfair-park"],
+  ["Mount Emily Park", 1.3044508339, 103.8476399129, "/visit/parks/park-detail/mount-emily-park"],
+  ["Pasir Ris Park", 1.378684, 103.9521729999, "/visit/parks/park-detail/pasir-ris-park"],
+  ["Punggol Park", 1.376939, 103.898646, "/visit/parks/park-detail/punggol-park"],
+  ["Punggol Waterway Park", 1.4109969999, 103.904815, "/visit/parks/park-detail/punggol-waterway-park"],
+  ["Sembawang Park", 1.461503, 103.8368449999, "/visit/parks/park-detail/sembawang-park"],
+  ["Sengkang Riverside Park", 1.3995031894, 103.8842368003, "/visit/parks/park-detail/sengkang-riverside-park"],
+  ["Sun Plaza Park", 1.359264, 103.944482, "/visit/parks/park-detail/sun-plaza-park"],
+  ["Telok Kurau Park", 1.315365, 103.9142859999, "/visit/parks/park-detail/telok-kurau-park"],
+  ["Tiong Bahru Park", 1.287617, 103.824027, "/visit/parks/park-detail/tiong-bahru-park"],
+  ["West Coast Park", 1.2961532936, 103.762999953, "/visit/parks/park-detail/west-coast-park"],
+  ["Woodlands Waterfront Park", 1.452699999, 103.780115, "/visit/parks/park-detail/woodlands-waterfront-park"],
+  ["Yishun Park", 1.424376, 103.8426099999, "/visit/parks/park-detail/yishun-park"],
+].map(([name, lat, lng, path]) => ({name, lat, lng, url: "https://www.nparks.gov.sg" + path}));
