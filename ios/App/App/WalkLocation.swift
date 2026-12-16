@@ -49,6 +49,7 @@ final class WalkViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(WalkLocation())
         bridge?.registerPluginInstance(WalkMap())
+        bridge?.registerPluginInstance(WalkAuth())
     }
 }
 

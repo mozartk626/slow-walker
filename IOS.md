@@ -19,7 +19,7 @@ npm run open:ios
 
 1. 在 Xcode 选择 App target，进入 Signing & Capabilities，开启自动签名并选择自己的 Team。默认标识为 `com.ellencheng.slowwalker`，若不可用，为本地测试换成自己的唯一标识。保留 Background Modes 中的 Location updates。
 2. 连接 iPhone，按系统提示信任电脑、开启开发者模式，选择手机作为运行目标并按 Run。模拟器构建产物只能在模拟器使用。
-3. 首次测试可用访客模式。App 和 Safari 的本地数据互相独立。请保留网页版的本机日记和照片。开发版支持邮箱密码登录，尚未接入 Google 登录。记录页用 Apple 地图，日记保留本地轨迹图，可从回放位置打开全屏 Apple 地图。
+3. 首次测试可用访客模式。App 和 Safari 的本地数据互相独立。请保留网页版的本机日记和照片。开发版支持邮箱密码登录及 Google 系统授权。记录页用 Apple 地图，日记保留本地轨迹图，可从回放位置打开全屏 Apple 地图。
 
 ## 锁屏实测
 
@@ -59,3 +59,11 @@ swiftc -module-cache-path .swift-cache ios/App/App/WalkLocation.swift tests/Walk
 在 Xcode 27.3 的 iOS 27.3 模拟器中用访客开始记录。用 simctl location start 分段模拟不同速度，中途沿原路折返。检查实时地图、日记和全屏地图的渐变、折返点与起终点。将回放拖至半程，打开地图应只显示已走过的部分。结束弹窗、保存及退出后原生地图应收起。自动测试覆盖静止漂移、短距离折返、分段、速度不可靠时的估算和回放截取。
 
 本次三段模拟速度为 1.05、1.8、2.3 m/s。原始点累计约 106 米，日记 103 米。模拟器给出的速度精度为负值，走的是位置推算速度的分支。真实户外精度和可靠速度下的抗漂移效果还需用已知距离的路线实测。
+
+## Google 登录
+
+在现有 Supabase 项目的 Authentication → URL Configuration → Redirect URLs 中允许精确地址 `com.ellencheng.slowwalker://auth/callback`，保留原 Site URL。不要使用通配符。Google Web 客户端仍通过 Supabase 的 HTTPS 回调地址授权。若更换项目，需要同时修改 WalkAuth.swift 中固定的授权主机和 cloud-config.js。
+
+iOS 由 ASWebAuthenticationSession 接收本次登录的回调。Supabase SDK 在本地生成 PKCE 校验值，只有 S256 挑战值传给原生组件。授权后用一次性 code 换取当前账号会话。网页仍走原有 Google Identity Services 流程。
+
+运行 `node tests/ios-google.cjs` 检查取消重试、授权码校验、模拟的云端资料和日记、访客隔离以及重载。真机验收还需本人在系统授权窗口选用原网页版的 Google 账号，检查「我们」中的资料及已同步日记。新设备的自动上传开关由本人选择，照片和访客数据保留在原设备。

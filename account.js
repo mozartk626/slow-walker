@@ -67,7 +67,7 @@ async function initAccount() {
       throw new Error('SDK 未加载');
     }
     account.sb = supabase.createClient(cfg.url, cfg.anonKey, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: !window.nativeWalk, flowType: window.nativeWalk ? "pkce" : "implicit" }
     });
 
     // OAuth 回跳时 URL 带 ?code=...，先把它换成本地 session
@@ -188,6 +188,23 @@ async function signInWithGoogle() {
   const cfg = cloudConfig();
   if (!cfg || !cfg.googleClientId) throw new Error('Google 登录未配置。');
   if (!account.sb) throw new Error('云端未接上，暂时只能本机试用。');
+  if (window.nativeWalk) {
+    const plugin = window.Capacitor?.Plugins?.WalkAuth;
+    if (!plugin) throw new Error('请更新 App 后再使用 Google 登录。');
+    const auth = account.sb.auth;
+    const { data, error } = await auth.signInWithOAuth({
+      provider: 'google',
+      options: { skipBrowserRedirect: true, redirectTo: 'com.ellencheng.slowwalker://auth/callback' }
+    });
+    if (error) throw error;
+    const params = new URL(data.url).searchParams;
+    if (params.get('code_challenge_method') !== 's256') throw new Error('无法开始安全登录，请更新 iOS 后重试。');
+    const { code } = await plugin.google({challenge: params.get('code_challenge')});
+    if (!code) throw new Error('Google 登录没有完成，请重试。');
+    const result = await auth.exchangeCodeForSession(code);
+    if (result.error || !result.data?.session) throw new Error('登录验证失败，请重新选择 Google 账号。');
+    return finishGoogleLogin(result.data);
+  }
   if (!googleReady()) throw new Error('Google 组件还没加载好，稍等一下再试。');
 
   // 隐藏手动表单，露出 Google 按钮
@@ -230,8 +247,11 @@ async function signInWithGoogle() {
     token: idToken
   });
   if (error) throw error;
-  if (!data || !data.user) throw new Error('登录失败。');
+  return finishGoogleLogin(data);
+}
 
+async function finishGoogleLogin(data) {
+  if (!data?.user?.id) throw new Error('登录失败。');
   account.user = {
     id: data.user.id,
     email: data.user.email || '',
@@ -497,7 +517,7 @@ function authFormHTML(offline) {
               role="tab" aria-selected="${isSignup}" ${offline ? 'disabled' : ''}>注册</button>
     </div>
 
-    <div class="auth-gmail-wrap" ${window.nativeWalk ? 'style="display:none"' : ''}>
+    <div class="auth-gmail-wrap">
       <button type="button" class="btn gmail full" data-gmail
               data-label="用 Google 继续" ${offline ? 'disabled' : ''}>
         <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">
