@@ -8,7 +8,7 @@ function setup(extra={}) {
   return vm.runInNewContext(src+`
     saveDraft = () => {};
     Object.assign(GPS,{active:true,breakSegment:true,lastFixAt:0});
-    ({GPS,gpsOnPoint,trackAnalysis,loadTrackPoints})
+    ({GPS,gpsOnPoint,trackAnalysis,loadTrackPoints,refreshGpsFix})
   `,{document:{addEventListener(){}},window:{addEventListener(){}},gpsOnUpdate(){},...extra});
 }
 function fix(m,sec,speed=1,accuracy=4) {
@@ -69,4 +69,44 @@ test('Google map layers keep earlier legs and follow the replay cursor',()=>{
   assert(!layers.lines[1].visible && !layers.turns[0].visible);
   paint({},layers,pts,analysis,4);
   assert(layers.lines[1].visible && layers.turns[0].visible);
+});
+
+test('sparse historical data keeps the original observations without implausible walking speeds',()=>{
+  const {trackAnalysis}=setup();
+  const points=[0,1,2,3,1120,1121].map((sec,i)=>({
+    lat:1.3+6.14*i/111195,lng:103.8,at:new Date(sec*1000).toISOString()
+  }));
+  const original=JSON.stringify(points);
+  const result=trackAnalysis(points);
+  assert.equal(result.runs.length,0);
+  assert.equal(result.suspect.length,4);
+  assert.equal(result.turns.length,0);
+  assert(result.speeds.every(s=>s===null));
+  assert.equal(JSON.stringify(points),original);
+});
+test('visible stale walks retry once, ignore stale callbacks and never restart pauses',()=>{
+  const requests=[];
+  const document={hidden:false,addEventListener(){}};
+  const {GPS,refreshGpsFix}=setup({document,navigator:{geolocation:{
+    getCurrentPosition(ok,err,opts){requests.push({ok,opts})}
+  }}});
+  GPS.resumedAt=Date.now();
+  refreshGpsFix();
+  assert.equal(requests.length,0);
+  GPS.resumedAt-=15000;
+  document.hidden=true;
+  refreshGpsFix();
+  assert.equal(requests.length,0);
+  document.hidden=false;
+  refreshGpsFix(true);
+  refreshGpsFix();
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].opts.maximumAge,0);
+  GPS.generation++;
+  requests[0].ok(fix(0,1));
+  assert.equal(GPS.points.length,0);
+  GPS.paused=true;
+  GPS.retriedAt=0;
+  refreshGpsFix(true);
+  assert.equal(requests.length,1);
 });

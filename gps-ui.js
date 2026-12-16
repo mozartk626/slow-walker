@@ -70,6 +70,8 @@ function turnBadge(x,y) {
 
 async function reviewTrack(box, pts, analysis) {
   let draw;
+  // Retain isolated observations without drawing a route through the missing interval.
+  const isolated = analysis.breaks.filter((i,n) => analysis.breaks[n+1] === i+1);
   try {
     await loadGoogleMaps();
     if (!box.isConnected) return;
@@ -81,6 +83,7 @@ async function reviewTrack(box, pts, analysis) {
     const point = (position,color,scale) => new google.maps.Marker({position,map,
       icon:{path:google.maps.SymbolPath.CIRCLE,scale,fillColor:color,fillOpacity:1,strokeColor:'white',strokeWeight:2}});
     point(path[0],'#253c39',6);
+    const dots = isolated.map(i => point(path[i],'#847f7a',4));
     const cursor = point(path.at(-1),'#ce5326',7);
     if (pts.length>1) {
       const bounds = new google.maps.LatLngBounds();
@@ -89,6 +92,7 @@ async function reviewTrack(box, pts, analysis) {
     }
     draw = i => {
       paintGoogleTrack(map,layers,path,analysis,i);
+      dots.forEach((dot,n) => dot.setVisible(isolated[n]<=i));
       cursor.setPosition(path[i]);
     };
     draw(pts.length-1);
@@ -101,6 +105,7 @@ async function reviewTrack(box, pts, analysis) {
       box.innerHTML = `<div class="route-sketch offline-track">
         <svg viewBox="0 0 320 214" role="img" aria-label="GPS 轨迹，北朝上">
           ${lines}
+          ${isolated.filter(n=>n<=i).map(n=>`<circle cx="${xy[n][0]}" cy="${xy[n][1]}" r="3" style="fill:#847f7a;stroke:white;stroke-width:1"/>`).join('')}
           ${analysis.turns.filter(n=>n<=i).map(n=>turnBadge(...xy[n])).join('')}
           <circle cx="${xy[0][0]}" cy="${xy[0][1]}" r="5" style="stroke:#253c39"/>
           <circle cx="${xy[i][0]}" cy="${xy[i][1]}" r="6" style="fill:#ce5326;stroke:white"/>
@@ -145,7 +150,7 @@ async function openGpsRecord(routeId = null) {
     <div class="gps-hud">
       <div class="gps-hud-top">
         <span class="gps-live-dot"></span>
-        <span id="gps-status">正在定位…</span>
+        <span id="gps-status" role="status">正在定位…</span>
       </div>
 
       <div class="gps-nums">
@@ -366,20 +371,12 @@ function gpsOnUpdate() {
   const pEl = $('#gps-pace');
   if (pEl) pEl.textContent = gpsPaceText();
 
-  const st = $('#gps-status');
-  if (st) {
-    if (GPS.error) st.textContent = GPS.error;
-    else if (GPS.paused) st.textContent = '已暂停 · 可继续或结束保存';
-    else if (!GPS.points.length) st.textContent = '正在定位…';
-    else st.textContent = GPS.wakeLock ? '记录中 · 屏幕会保持亮着' : '记录中';
-  }
-
+  updateFixStatus();
   const pause = $('[data-pause]');
   if (pause) pause.textContent = GPS.paused ? '继续' : '暂停';
   const label = $('#photo-label');
   if (label) label.textContent = GPS.photos.length ? '照片 ' + GPS.photos.length : '拍一张';
-  const dot = $('.gps-live-dot');
-  if (dot) dot.classList.toggle('warn', !!GPS.error);
+
 
   // 地图
   if (gmap && gmapPath) {
@@ -397,10 +394,25 @@ function gpsOnUpdate() {
   }
 }
 
+function updateFixStatus() {
+  const st = $('#gps-status');
+  if (!st) return;
+  const age = gpsFixAge();
+  const stale = !GPS.paused && age >= GPS_RETRY_MS;
+  const message = GPS.paused ? GPS.error || '已暂停 · 可继续或结束保存' :
+    stale ? '定位已等待 ' + Math.floor(age/1000) + ' 秒 · 正在重试' :
+    GPS.error || (!GPS.points.length ? '正在定位…' :
+      GPS.wakeLock ? '记录中 · 已请求保持亮屏' : '记录中 · 请保持屏幕亮起');
+  if (st.textContent !== message) st.textContent = message;
+  $('.gps-live-dot')?.classList.toggle('warn',stale || !!GPS.error);
+}
+
 function gpsStartTimer() {
   gpsStopTimer();
   gpsTimer = setInterval(() => {
     if (!GPS.active) { gpsStopTimer(); return; }
+    refreshGpsFix();
+    updateFixStatus();
     const tEl = $('#gps-time');
     if (tEl) tEl.textContent = gpsElapsedText();
     const pEl = $('#gps-pace');
@@ -522,6 +534,8 @@ async function openTrackSummary(res) {
   const intervals = pts.slice(1).map((p,i) => (Date.parse(p.at)-Date.parse(pts[i].at))/1000)
     .filter(seconds => Number.isFinite(seconds) && seconds >= 0);
   const longest = intervals.reduce((a,b)=>Math.max(a,b),0);
+  const incomplete = longest >= 60 || analysis.suspect.length > 0 ||
+    (minutes >= 2 && pts.length < 2);
   const gapText = longest >= 60 ? Math.floor(longest/60)+' 分 '+Math.floor(longest%60)+' 秒' : Math.round(longest)+' 秒';
   const status = `<p class="gps-tip" data-walk-status="${escapeHTML(rec.localId || '')}" aria-live="polite">${trackStatus(rec)}</p>`;
 
@@ -552,13 +566,14 @@ async function openTrackSummary(res) {
     </div>
 
     <div class="section">
+      ${incomplete ? `<div class="note-box warn" style="margin-bottom:10px">${icon('alert')}<span><b>轨迹可能不完整</b><br>${longest >= 60 ? '相邻定位点最长间隔 '+gapText+'（含暂停）。' : ''}${analysis.suspect.length ? '已跳过 '+analysis.suspect.length+' 段异常位移。' : ''}原记录距离仅供参考。</span></div>` : ''}
       <div class="track-map" id="track-map"></div>
       ${pts.length>1 ? `${paceLegend()}
         <div class="walk-replay">
           <label for="walk-scrub">拖动回看</label><output data-replay-text></output>
           <input id="walk-scrub" data-replay disabled type="range" min="0" max="${pts.length-1}" value="${pts.length-1}">
         </div>
-        <p class="gps-tip">${analysis.turns.length ? '↶ 可能的折返点 · ' : ''}${analysis.breaks.length ? '暂停或信号中断处已断开。' : ''}速度为 GPS 估算，重叠路段可拖动分开看。</p>` : ''}
+        <p class="gps-tip">${analysis.turns.length ? '↶ 可能的折返点 · ' : ''}${analysis.breaks.length ? '不连续的路段已断开。' : ''}速度为 GPS 估算，重叠路段可拖动分开看。</p>` : ''}
     </div>
 
     <div class="section track-info">

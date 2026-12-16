@@ -20,6 +20,31 @@ const WALK_BANDS = [
   {name:'未知', range:'', color:'#847f7a'}
 ];
 const GPS_GAP_MS = 20000;
+const GPS_RETRY_MS = 12000;
+// A conservative limit for inferred walking speed, not a limit on measured running speed.
+const MAX_INFERRED_MPS = 12 / 3.6;
+
+function gpsFixAge() {
+  return Math.max(0, Date.now() - (GPS.lastFixAt || GPS.resumedAt || Date.now()));
+}
+
+// Browsers can suspend watchPosition when hidden. Request one fresh fix on return,
+// then retry at most once per interval while visible. Never restart a paused walk.
+function refreshGpsFix(onReturn = false) {
+  if (!GPS.active || GPS.paused || document.hidden || !navigator.geolocation) return;
+  const now = Date.now();
+  if ((!onReturn && gpsFixAge() < GPS_RETRY_MS) ||
+      (GPS.retriedAt && now - GPS.retriedAt < GPS_RETRY_MS)) return;
+  GPS.retriedAt = now;
+  const generation = GPS.generation;
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      if (generation === GPS.generation && !document.hidden) gpsOnPoint(pos);
+    },
+    () => {}, // watchPosition handles permission errors and remains active.
+    {enableHighAccuracy:true, maximumAge:0, timeout:10000}
+  );
+}
 
 function trackBreak(a,b) {
   return !!b.segmentStart || Date.parse(b.at) - Date.parse(a.at) > GPS_GAP_MS;
@@ -27,12 +52,18 @@ function trackBreak(a,b) {
 
 // One entry per measured point. Never infer speed across pauses or GPS outages.
 function trackAnalysis(pts) {
-  const runs = [], turns = [], speeds = [null], breaks = [];
+  const runs = [], turns = [], speeds = [null], breaks = [], suspect = [];
   let start = 0, windowStart = 0, lastTurn = -Infinity;
   const distances = [0];
   for (let i=1; i<pts.length; i++) {
     const p = pts[i], prev = pts[i-1];
-    if (trackBreak(prev,p)) {
+    const delta = (Date.parse(p.at)-Date.parse(prev.at))/1000;
+    const step = haversineM(prev,p);
+    const measured = Number.isFinite(p.speed) && p.speed >= 0;
+    const disconnected = trackBreak(prev,p);
+    const jump = !disconnected && (delta <= 0 || (delta > 0 && step > Math.max(4,delta*(measured ? 10 : MAX_INFERRED_MPS))));
+    if (jump) suspect.push(i);
+    if (disconnected || jump) {
       start = windowStart = i;
       distances[i] = 0;
       speeds.push(null);
@@ -40,19 +71,20 @@ function trackAnalysis(pts) {
       lastTurn = -Infinity;
       continue;
     }
-    distances[i] = distances[i-1] + haversineM(prev,p);
+    distances[i] = distances[i-1] + step;
     // Fall back to a short rolling window for devices without velocity and older diaries.
     while (windowStart < i-1 && Date.parse(p.at)-Date.parse(pts[windowStart+1].at) >= 5000) windowStart++;
     const seconds = (Date.parse(p.at)-Date.parse(pts[windowStart].at))/1000;
-    const speed = Number.isFinite(p.speed) && p.speed >= 0 ? p.speed :
+    const speed = measured ? p.speed :
       seconds > 0 ? (distances[i]-distances[windowStart])/seconds : null;
-    const kmh = speed == null || speed > 10 ? null : speed * 3.6;
+    const kmh = speed == null || speed > (measured ? 10 : MAX_INFERRED_MPS) ? null : speed * 3.6;
     speeds.push(kmh);
     const band = kmh == null ? 3 : kmh < 2 ? 0 : kmh < 5 ? 1 : 2;
     const run = runs.at(-1);
     if (run && run.band === band && run.end === i-1) run.end = i;
     else runs.push({from:i-1,end:i,band});
 
+    if (kmh == null) { start = i; continue; }
     // Compare both legs over several metres to reject small heading changes.
     let j = i-1;
     while (j > start && distances[i]-distances[j] < 5) j--;
@@ -67,7 +99,7 @@ function trackAnalysis(pts) {
       lastTurn = distances[j];
     }
   }
-  return {runs,turns,speeds,breaks};
+  return {runs,turns,speeds,breaks,suspect};
 }
 
 
@@ -140,7 +172,7 @@ async function gpsCheckPermission() {
 /* ---------------- Wake Lock ---------------- */
 async function gpsRequestWakeLock() {
   try {
-    if ('wakeLock' in navigator) {
+    if ('wakeLock' in navigator && !GPS.wakeLock) {
       const lock = await navigator.wakeLock.request('screen');
       if (!GPS.active || GPS.paused) { await lock.release(); return; }
       GPS.wakeLock = lock;
@@ -161,6 +193,7 @@ async function gpsReleaseWakeLock() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && GPS.active && !GPS.paused) {
     gpsRequestWakeLock();
+    refreshGpsFix(true);
   }
 });
 
@@ -199,6 +232,7 @@ function watchWalk() {
   GPS.error = null;
   GPS.breakSegment = true;
   GPS.lastFixAt = 0;
+  GPS.retriedAt = 0;
   GPS.lastStationary = null;
   GPS.watchId = navigator.geolocation.watchPosition(
     pos => { if (generation === GPS.generation) gpsOnPoint(pos); },
@@ -271,7 +305,7 @@ function gpsOnPoint(pos) {
     const seconds = (time - Date.parse(prev.at))/1000;
     if (seconds <= 0) return;
     // Isolated teleports should not add distance or turn a walk into a sprint.
-    if (step > Math.max(12, seconds * 8)) return;
+    if (step > Math.max(5, seconds * (p.speed == null ? MAX_INFERRED_MPS : 8))) return;
     const precision = Math.max(p.accuracy || 12, prev.accuracy || 12);
     const minStep = precision <= 6 ? (p.speed == null ? 2 : 1.25) : Math.min(7,precision * 0.28);
     const still = p.speed != null && p.speed < 0.15;
