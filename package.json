@@ -1,0 +1,24 @@
+{
+  "name": "slow-walker",
+  "version": "1.0.0",
+  "description": "散步不是任务，是你留给自己的那半小时。",
+  "scripts": {
+    "test": "node --test tests/*.test.cjs",
+    "build:ios": "node scripts/ios-assets.cjs && cap sync ios",
+    "open:ios": "cap open ios"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mozartk626/slow-walker.git"
+  },
+  "type": "commonjs",
+  "dependencies": {
+    "@capacitor/core": "8.7.1",
+    "@capacitor/ios": "8.7.1",
+    "@supabase/supabase-js": "2.120.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.1"
+  },
+  "private": true
+}

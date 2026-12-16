@@ -1,0 +1,7 @@
+{
+  "appId": "com.ellencheng.slowwalker",
+  "appName": "Slow Walker",
+  "webDir": "www",
+  "backgroundColor": "#FFFAF4",
+  "ios": { "contentInset": "never" }
+}

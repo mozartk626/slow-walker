@@ -16,6 +16,7 @@ const MAPS_KEY = () => (window.WALK_SUPABASE && window.WALK_SUPABASE.mapsKey) ||
 
 /* 动态加载 Google Maps JS */
 function loadGoogleMaps() {
+  if (window.nativeWalk) return Promise.reject(new Error('local-track'));
   const key = MAPS_KEY();
   if (!key) return Promise.reject(new Error('no-key'));
   if (window.google && window.google.maps) return Promise.resolve();
@@ -164,7 +165,7 @@ async function openGpsRecord(routeId = null) {
         </div>
       </div>
       ${paceLegend()}
-      <p class="gps-tip">请保持页面打开，锁屏可能中断定位。照片仅存本机。</p>
+      <p class="gps-tip">${window.nativeWalk ? '记录期间可锁屏。请勿强制退出 App，暂停或结束后停止定位。' : '请保持页面打开，锁屏可能中断定位。照片仅存本机。'}</p>
       <div class="gps-actions">
         <button class="gps-btn-photo" data-gps-photo aria-label="拍一张">
           ${icon('paw')}
@@ -196,8 +197,9 @@ async function openGpsRecord(routeId = null) {
     gpsShowFatal(String((e && e.message) || e));
   }).finally(() => { GPS.starting = false; });
 
-  $('[data-pause]', sheet).onclick = () => {
-    if (!GPS.active) return;
+  $('[data-pause]', sheet).onclick = async () => {
+    if (!GPS.active || GPS.transition || GPS.starting) return;
+    if (window.nativeWalk) return changeNativeState(GPS.paused);
     if (GPS.paused) watchWalk(); else pauseWalk();
   };
 
@@ -358,6 +360,7 @@ function gpsDrawCanvas() {
 
 /* ---------------- 刷新数字 ---------------- */
 function gpsOnUpdate() {
+  if (GPS.batching) return;
   if (!GPS.active && !$('#gps-full')) return;
 
   const d = gpsDistanceText();
@@ -401,7 +404,7 @@ function updateFixStatus() {
   const stale = !GPS.paused && age >= GPS_RETRY_MS;
   const message = GPS.paused ? GPS.error || '已暂停 · 可继续或结束保存' :
     stale ? '定位已等待 ' + Math.floor(age/1000) + ' 秒 · 正在重试' :
-    GPS.error || (!GPS.points.length ? '正在定位…' :
+    GPS.error || (!GPS.points.length ? '正在定位…' : window.nativeWalk ? '记录中 · 已开启后台定位' :
       GPS.wakeLock ? '记录中 · 已请求保持亮屏' : '记录中 · 请保持屏幕亮起');
   if (st.textContent !== message) st.textContent = message;
   $('.gps-live-dot')?.classList.toggle('warn',stale || !!GPS.error);
@@ -411,7 +414,8 @@ function gpsStartTimer() {
   gpsStopTimer();
   gpsTimer = setInterval(() => {
     if (!GPS.active) { gpsStopTimer(); return; }
-    refreshGpsFix();
+    if (window.nativeWalk) window.nativeWalk.poll();
+    else refreshGpsFix();
     updateFixStatus();
     const tEl = $('#gps-time');
     if (tEl) tEl.textContent = gpsElapsedText();
@@ -440,11 +444,26 @@ async function gpsCapturePhoto(file) {
   finally { btn.disabled = false; }
 }
 
-function gpsConfirmStop() {
-  if (!GPS.active || $('.gps-confirm')) return;
-  const hadPoints = GPS.points.length > 0;
+async function changeNativeState(resume) {
+  GPS.transition = true;
+  try {
+    if (resume) { await window.nativeWalk.begin(); await saveDraft(); }
+    else await window.nativeWalk.pause();
+    return true;
+  } catch (e) {
+    GPS.error = e.message || '暂时无法更新定位，请重试';
+    gpsOnUpdate();
+    return false;
+  } finally { GPS.transition=false; }
+}
+
+async function gpsConfirmStop() {
+  if (!GPS.active || GPS.starting || GPS.transition || $('.gps-confirm')) return;
   const wasPaused = GPS.paused;
-  pauseWalk();
+  if (window.nativeWalk) {
+    if (!wasPaused && !await changeNativeState(false)) return;
+  } else pauseWalk();
+  const hadPoints = GPS.points.length > 0;
   const overlay = document.createElement('div');
   overlay.className = 'gps-confirm';
   overlay.innerHTML = `<div class="gps-confirm-card">
@@ -462,9 +481,10 @@ function gpsConfirmStop() {
   $('#sheet').appendChild(overlay);
   $('[data-gps-cancel]', overlay).onclick = () => {
     overlay.remove();
-    if (!wasPaused) watchWalk();
+    if (!wasPaused) window.nativeWalk ? changeNativeState(true) : watchWalk();
   };
   const discard = async () => {
+    if (window.nativeWalk) await window.nativeWalk.clear();
     gpsDiscard();
     await TrackStore.deleteLocal(draftKey()).catch(()=>{});
     closeSheet(); render(); showDraft();

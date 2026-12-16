@@ -15,3 +15,6 @@ Thumbs.db
 .env.local
 node_modules/
 .wrangler/
+
+www/
+.swift-cache/

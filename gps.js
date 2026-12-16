@@ -31,6 +31,7 @@ function gpsFixAge() {
 // Browsers can suspend watchPosition when hidden. Request one fresh fix on return,
 // then retry at most once per interval while visible. Never restart a paused walk.
 function refreshGpsFix(onReturn = false) {
+  if (window.nativeWalk) return;
   if (!GPS.active || GPS.paused || document.hidden || !navigator.geolocation) return;
   const now = Date.now();
   if ((!onReturn && gpsFixAge() < GPS_RETRY_MS) ||
@@ -191,7 +192,7 @@ async function gpsReleaseWakeLock() {
 
 /* 回到前台时重新申请 wake lock */
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && GPS.active && !GPS.paused) {
+  if (!window.nativeWalk && document.visibilityState === 'visible' && GPS.active && !GPS.paused) {
     gpsRequestWakeLock();
     refreshGpsFix(true);
   }
@@ -202,7 +203,7 @@ function draftKey() { return 'draft-' + walkOwner(); }
 
 function gpsSnapshot() {
   return {
-    id: draftKey(), owner: GPS.owner, draft: true, elapsed: gpsElapsedMs(),
+    id: draftKey(), owner: GPS.owner, draft: true, checkpoint: Date.now(), nativeRunning: !GPS.paused, elapsed: gpsElapsedMs(),
     route_id: GPS.routeId, started_at: new Date(GPS.startedAt).toISOString(),
     distance_m: GPS.distanceM, points: GPS.points, photos: GPS.photos.slice(),
     note: GPS.title, mood: state.mood,
@@ -211,7 +212,7 @@ function gpsSnapshot() {
 }
 
 function saveDraft() {
-  if (!GPS.active || !GPS.points.length) return Promise.resolve();
+  if (!GPS.active || GPS.batching || (!GPS.points.length && !window.nativeWalk)) return Promise.resolve();
   return TrackStore.saveLocal(gpsSnapshot()).catch(() => {
     GPS.error = '本机空间不足，暂时无法自动保存';
     gpsOnUpdate();
@@ -265,7 +266,7 @@ function pauseWalk() {
 
 async function gpsStart(routeId = null, draft = null) {
   const generation = ++GPS.generation;
-  if (!draft) {
+  if (!draft && !window.nativeWalk) {
     const perm = await gpsCheckPermission();
     if (generation !== GPS.generation) return;
     if (!perm.ok) throw new Error(perm.reason);
@@ -276,7 +277,8 @@ async function gpsStart(routeId = null, draft = null) {
     distanceM: draft?.distance_m || 0, photos: draft?.photos || [], error: null,
     title: draft?.note || '', routeId: draft?.route_id || routeId
   });
-  if (!draft) watchWalk();
+  if (window.nativeWalk) await window.nativeWalk.start(draft);
+  else if (!draft) watchWalk();
 }
 
 function gpsOnPoint(pos) {
@@ -325,6 +327,7 @@ function gpsOnPoint(pos) {
   GPS.lastFixAt = time;
   GPS.points.push(p);
   GPS.error = null;
+  if (GPS.batching) return;
   if (!prev || p.segmentStart || GPS.points.length % 5 === 0) saveDraft();
   gpsOnUpdate();
 }
@@ -340,6 +343,7 @@ async function gpsStop(title, autoQueued = false) {
     distance_m: Math.round(rec.distance_m)
   });
   GPS.active = false;
+  if (window.nativeWalk) await window.nativeWalk.clear().catch(()=>{});
   await TrackStore.deleteLocal(rec.id).catch(() => {});
   if (row.route_id && !state.visited.has(row.route_id)) toggleVisited(row.route_id);
   return { ...row, uid: localId, localId, source: 'local' };
@@ -351,7 +355,7 @@ function gpsDiscard() {
   GPS.points = []; GPS.photos = []; GPS.startedAt = null;
   gpsStopTimer();
 }
-window.addEventListener('pagehide', () => { if (GPS.active) pauseWalk(); });
+window.addEventListener('pagehide', () => { if (GPS.active && !window.nativeWalk) pauseWalk(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && GPS.active) saveDraft();
 });

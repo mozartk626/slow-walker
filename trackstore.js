@@ -60,6 +60,7 @@ const TrackStore = (() => {
   async function saveLocal(rec) {
     const id = rec.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const row = {
+      checkpoint: rec.checkpoint, nativeRunning: !!rec.nativeRunning,
       draft: !!rec.draft, elapsed: rec.elapsed || 0,
       id, owner: rec.owner || walkOwner(),
       photos: rec.photos || [],

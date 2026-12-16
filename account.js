@@ -497,7 +497,7 @@ function authFormHTML(offline) {
               role="tab" aria-selected="${isSignup}" ${offline ? 'disabled' : ''}>注册</button>
     </div>
 
-    <div class="auth-gmail-wrap">
+    <div class="auth-gmail-wrap" ${window.nativeWalk ? 'style="display:none"' : ''}>
       <button type="button" class="btn gmail full" data-gmail
               data-label="用 Google 继续" ${offline ? 'disabled' : ''}>
         <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">

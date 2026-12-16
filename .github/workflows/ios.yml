@@ -1,0 +1,27 @@
+name: iPhone build
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/ios-walk, main]
+    paths: ['ios/**', '*.js', 'scripts/ios-assets.cjs', 'index.html', 'package*.json', '.github/workflows/ios.yml']
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci && npm test && npm run build:ios
+      - name: Build without signing
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/log" | tail -50
+      - if: failure()
+        run: |
+          grep -i 'error:' "$RUNNER_TEMP/log" | head -20 | while read -r error; do echo "::error::$error"; done
