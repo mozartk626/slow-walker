@@ -1,0 +1,61 @@
+// Exercise the bundled UI with a simulated iOS process that keeps collecting while JS sleeps.
+const {chromium}=require('playwright-core');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+(async()=>{
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM});
+  try {
+    const page=await browser.newPage({viewport:{width:390,height:844}});
+    const errors=[];
+    page.on('pageerror', e=>{errors.push(e.message);console.error(e)});
+    page.setDefaultTimeout(5000);
+    await page.route('**/*',route=>{
+      const url=new URL(route.request().url());
+      if(url.hostname!=='walk.test')return route.abort();
+      return route.fulfill({path:path.join(process.cwd(),'www',url.pathname)});
+    });
+    await page.addInitScript(()=>{
+      const get=()=>JSON.parse(sessionStorage.getItem('fixes')||'[]');
+      window.sample=(i,m)=>sessionStorage.setItem('fixes',JSON.stringify([...get(),{
+        timestamp:1700000000000+i*2000,latitude:1.3+m/111195,longitude:103.8,
+        accuracy:4,speed:1,segmentStart:!!sessionStorage.first
+      }]));
+      window.batch=(start,count,base)=>{
+        for(let i=0;i<count;i++){sample(start+i,base+i*2);delete sessionStorage.first;}
+      };
+      window.Capacitor={Plugins:{WalkLocation:{
+        async begin(){sessionStorage.running='yes';sessionStorage.first='yes'},
+        async read({offset}){return {rows:get().slice(offset),offset:get().length,precise:true,running:sessionStorage.running==='yes'}},
+        async pause(opts){delete sessionStorage.running;return this.read(opts)},
+        async clear(){delete sessionStorage.fixes;delete sessionStorage.running}
+      }}};
+      navigator.geolocation.watchPosition=()=>{throw new Error('unexpected browser GPS')};
+    });
+    await page.goto('https://walk.test/index.html');
+    await page.click('[data-ob-skip]');
+    await page.click('[data-start-gps]');
+    await page.waitForFunction(()=>sessionStorage.running && !GPS.starting);
+    await page.evaluate(()=>batch(0,5,0));
+    await page.waitForFunction(()=>GPS.points.length===5);
+    await page.evaluate(()=>batch(5,600,10));
+    await page.reload();
+    await page.click('[data-resume]');
+    await page.waitForFunction(()=>GPS.paused && GPS.points.length===605 && !GPS.starting);
+    assert.equal(await page.evaluate(()=>Math.round(GPS.distanceM)),1208);
+    await page.click('[data-pause]');
+    await page.waitForFunction(()=>!GPS.paused && !GPS.transition);
+    await page.evaluate(()=>batch(605,6,2000));
+    await page.click('[data-gps-stop]');
+    await page.waitForSelector('[data-gps-done]');
+    assert.equal(await page.evaluate(()=>sessionStorage.running),undefined);
+    assert.equal(await page.evaluate(()=>Math.round(GPS.distanceM)),1218);
+    await page.click('[data-gps-done]');
+    await page.waitForSelector('[data-replay]');
+    assert.deepEqual(await page.evaluate(async()=>{
+      const rows=await TrackStore.listLocal();
+      return [rows.length,rows[0].points.length,rows[0].points[605].segmentStart,!!sessionStorage.fixes];
+    }),[1,611,true,false]);
+    assert.deepEqual(errors,[]);
+    console.log('PASS simulated iOS background batch, reload recovery, pause gap and final commit');
+  }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});
