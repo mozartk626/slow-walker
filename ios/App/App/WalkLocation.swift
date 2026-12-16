@@ -48,6 +48,7 @@ import CryptoKit
 final class WalkViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(WalkLocation())
+        bridge?.registerPluginInstance(WalkMap())
     }
 }
 
@@ -141,7 +142,7 @@ final class WalkLocation: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelegate
                       p.horizontalAccuracy >= 0, p.horizontalAccuracy <= 50 else { continue }
                 let row: [String: Any] = ["timestamp": t, "latitude": p.coordinate.latitude,
                     "longitude": p.coordinate.longitude, "accuracy": p.horizontalAccuracy,
-                    "speed": p.speed, "segmentStart": first]
+                    "speed": p.speed, "speedAccuracy": p.speedAccuracy, "segmentStart": first]
                 try WalkLog.append(row, to: handle)
                 first = false
                 lastTime = t

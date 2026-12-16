@@ -8,7 +8,7 @@ function setup(extra={}) {
   return vm.runInNewContext(src+`
     saveDraft = () => {};
     Object.assign(GPS,{active:true,breakSegment:true,lastFixAt:0});
-    ({GPS,gpsOnPoint,trackAnalysis,loadTrackPoints,refreshGpsFix})
+    ({GPS,gpsOnPoint,trackAnalysis,loadTrackPoints,refreshGpsFix,paceRGB})
   `,{document:{addEventListener(){}},window:{addEventListener(){}},gpsOnUpdate(){},...extra});
 }
 function fix(m,sec,speed=1,accuracy=4) {
@@ -109,4 +109,36 @@ test('visible stale walks retry once, ignore stale callbacks and never restart p
   GPS.retriedAt=0;
   refreshGpsFix(true);
   assert.equal(requests.length,1);
+});
+
+function nativeFix(m,sec,speed=1,uncertainty=.2) {
+  const pos=fix(m,sec,speed);
+  pos.coords.speedAccuracy=uncertainty;
+  return pos;
+}
+test('precise stationary velocity rejects GPS wander without moving the restart anchor',()=>{
+  const {GPS,gpsOnPoint}=setup();
+  gpsOnPoint(nativeFix(0,0));
+  for(let i=1;i<=40;i++) gpsOnPoint(nativeFix(i%2?6:-5,i,0));
+  assert.equal(GPS.distanceM,0);
+  gpsOnPoint(nativeFix(1,41));
+  assert(Math.abs(GPS.distanceM-1)<.01);
+  assert(GPS.points[1].segmentStart);
+});
+test('one metre native steps preserve a short out and back and reject a side jump',()=>{
+  const {GPS,gpsOnPoint,trackAnalysis}=setup();
+  [0,1,2,3,4,5,6,7,6,5,4,3,2,1,0].forEach((x,i)=>gpsOnPoint(nativeFix(x,i)));
+  gpsOnPoint(nativeFix(7,15));
+  assert(Math.abs(GPS.distanceM-14)<.01);
+  assert.equal(trackAnalysis(GPS.points).turns[0],7);
+});
+test('uncertain native speed uses distance estimate and gradient interpolates',()=>{
+  const {GPS,gpsOnPoint,trackAnalysis,paceRGB}=setup();
+  gpsOnPoint(nativeFix(0,0));
+  gpsOnPoint(nativeFix(3,3,8,4));
+  assert.equal(GPS.points[1].speed,null);
+  assert(Math.abs(trackAnalysis(GPS.points).speeds[1]-3.6)<.01);
+  assert.notDeepEqual(paceRGB(3),paceRGB(4));
+  assert.deepEqual(paceRGB(9),paceRGB(8));
+  assert.notDeepEqual(paceRGB(null),paceRGB(0));
 });

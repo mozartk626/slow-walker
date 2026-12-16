@@ -23,7 +23,10 @@ const path=require('node:path');
       window.batch=(start,count,base)=>{
         for(let i=0;i<count;i++){sample(start+i,base+i*2);delete sessionStorage.first;}
       };
-      window.Capacitor={Plugins:{WalkLocation:{
+      window.Capacitor={Plugins:{WalkMap:{
+        async show(data){window.mapRequest=data},
+        async hide(){window.mapRequest=null}
+      },WalkLocation:{
         async recordingState(){return {running:sessionStorage.running==='yes'}},
         async begin(){sessionStorage.running='yes';sessionStorage.first='yes'},
         async read({offset}){return {rows:get().slice(offset),offset:get().length,precise:true,running:sessionStorage.running==='yes'}},
@@ -38,6 +41,8 @@ const path=require('node:path');
     await page.waitForFunction(()=>sessionStorage.running && !GPS.starting);
     await page.evaluate(()=>batch(0,5,0));
     await page.waitForFunction(()=>GPS.points.length===5);
+    await page.waitForFunction(()=>window.mapRequest?.points.length===5);
+    assert.equal(await page.evaluate(()=>mapRequest.points[1].length),7);
     await page.evaluate(()=>batch(5,600,10));
     await page.reload();
     await page.waitForFunction(()=>GPS.active && !GPS.paused && GPS.points.length===605 && !GPS.starting);
@@ -53,10 +58,16 @@ const path=require('node:path');
     await page.evaluate(()=>batch(605,6,2000));
     await page.click('[data-gps-stop]');
     await page.waitForSelector('[data-gps-done]');
+    await page.waitForFunction(()=>window.mapRequest===null);
     assert.equal(await page.evaluate(()=>sessionStorage.running),undefined);
     assert.equal(await page.evaluate(()=>Math.round(GPS.distanceM)),1218);
     await page.click('[data-gps-done]');
     await page.waitForSelector('[data-replay]');
+    await page.click('[data-apple-route]');
+    assert.deepEqual(await page.evaluate(()=>[mapRequest.review,mapRequest.points.length,mapRequest.points[605][5]]),[true,611,1]);
+    await page.locator('[data-replay]').fill('5');
+    await page.click('[data-apple-route]');
+    assert.equal(await page.evaluate(()=>mapRequest.points.length),6);
     assert.deepEqual(await page.evaluate(async()=>{
       const rows=await TrackStore.listLocal();
       return [rows.length,rows[0].points.length,rows[0].points[605].segmentStart,!!sessionStorage.fixes];

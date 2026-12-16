@@ -19,6 +19,13 @@ const WALK_BANDS = [
   {name:'快走', range:'≥5', color:'#ce5326'},
   {name:'未知', range:'', color:'#847f7a'}
 ];
+// Evenly spaced stops at 0, 2, 4, 6 and 8 km/h. Interpolate in the same space for all renderers.
+const PACE_STOPS = [[45,97,204],[0,143,148],[20,151,78],[226,147,8],[196,40,67]];
+function paceRGB(kmh) {
+  if (!Number.isFinite(kmh)) return [132,127,122];
+  const x = Math.min(4,Math.max(0,kmh/2)), i = Math.min(3,Math.floor(x));
+  return PACE_STOPS[i].map((n,k)=>Math.round(n+(PACE_STOPS[i+1][k]-n)*(x-i)));
+}
 const GPS_GAP_MS = 20000;
 const GPS_RETRY_MS = 12000;
 // A conservative limit for inferred walking speed, not a limit on measured running speed.
@@ -294,7 +301,8 @@ function gpsOnPoint(pos) {
   if (time <= GPS.lastFixAt) return;
   const p = {
     lat:c.latitude, lng:c.longitude, accuracy:c.accuracy || null,
-    speed:Number.isFinite(c.speed) && c.speed >= 0 ? c.speed : null,
+    speed:Number.isFinite(c.speed) && c.speed >= 0 &&
+      (c.speedAccuracy == null || (c.speedAccuracy >= 0 && c.speedAccuracy <= 1.5)) ? c.speed : null,
     at:new Date(time).toISOString()
   };
   const prev = GPS.points.at(-1);
@@ -309,7 +317,16 @@ function gpsOnPoint(pos) {
     // Isolated teleports should not add distance or turn a walk into a sprint.
     if (step > Math.max(5, seconds * (p.speed == null ? MAX_INFERRED_MPS : 8))) return;
     const precision = Math.max(p.accuracy || 12, prev.accuracy || 12);
-    const minStep = precision <= 6 ? (p.speed == null ? 2 : 1.25) : Math.min(7,precision * 0.28);
+    // A stationary phone can wander several metres even with a good accuracy estimate.
+    // Use only reliable native velocity to suppress it. Never shift the anchor to a drifting fix.
+    const reliable = Number.isFinite(c.speedAccuracy) && c.speedAccuracy >= 0 && c.speedAccuracy <= 0.5 && p.speed != null;
+    if (reliable && p.speed < 0.18) {
+      GPS.lastStationary = {...prev, speed:0, at:p.at};
+      GPS.lastFixAt = time;
+      return;
+    }
+    if (reliable && step > Math.max(4, seconds * (p.speed + 1.8) + 1)) return;
+    const minStep = precision <= 6 ? (p.speed == null ? 2 : reliable ? 0.85 : 1.25) : Math.min(7,precision * 0.28);
     const still = p.speed != null && p.speed < 0.15;
     if (step < (still ? Math.max(minStep,precision) : minStep)) {
       GPS.lastStationary = p;

@@ -1,0 +1,164 @@
+import UIKit
+import MapKit
+import Capacitor
+
+// The web layer sends exactly the filtered points used by the diary and distance counter.
+@objc(WalkMap)
+final class WalkMap: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "WalkMap"
+    let jsName = "WalkMap"
+    let pluginMethods: [CAPPluginMethod] = ["show", "hide"].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
+    private var live: RouteView?
+    private weak var review: UIViewController?
+
+    @objc func hide(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.live?.removeFromSuperview()
+            self.live = nil
+            call.resolve()
+        }
+    }
+
+    @objc func show(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let host = self.bridge?.viewController,
+                  let rows = call.getArray("points", [Double].self), !rows.isEmpty else {
+                call.reject("地图暂不可用"); return
+            }
+            let map: RouteView
+            if call.getBool("review") == true {
+                guard host.presentedViewController == nil else { call.reject("请稍后重试"); return }
+                let vc = UIViewController()
+                map = RouteView(frame: host.view.bounds)
+                map.isReview = true
+                vc.view = map
+                vc.title = call.getString("title") ?? "散步路线"
+                vc.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "完成", style: .done,
+                    target: self, action: #selector(self.closeReview))
+                let nav = UINavigationController(rootViewController: vc)
+                nav.modalPresentationStyle = .fullScreen
+                self.review = nav
+                host.present(nav, animated: true)
+            } else {
+                map = self.live ?? RouteView(frame: .zero)
+                let size = host.view.bounds.size
+                let height = size.height * min(1, max(0,call.getDouble("height") ?? 0))
+                map.frame = CGRect(x: (size.width - min(size.width,460))/2, y: 0,
+                                   width: min(size.width,460), height: height)
+                if self.live == nil { host.view.addSubview(map); self.live = map }
+            }
+            map.render(rows)
+            call.resolve()
+        }
+    }
+
+    @objc private func closeReview() { review?.dismiss(animated: true) }
+}
+
+private final class RouteView: MKMapView, MKMapViewDelegate {
+    private var palette = [ObjectIdentifier: ([UIColor], [CGFloat])]()
+    private var fitted: MKMapRect?
+    var isReview = false
+    private var manual = false
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        delegate = self
+        isRotateEnabled = false
+        isPitchEnabled = false
+        pointOfInterestFilter = .excludingAll
+        let fit = UIButton(type: .system)
+        fit.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal)
+        fit.accessibilityLabel = "查看整条路线"
+        fit.backgroundColor = .systemBackground
+        fit.tintColor = .systemTeal
+        fit.layer.cornerRadius = 21
+        fit.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(fit)
+        NSLayoutConstraint.activate([fit.widthAnchor.constraint(equalToConstant: 42),
+            fit.heightAnchor.constraint(equalToConstant: 42),
+            fit.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            fit.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 14)])
+        fit.addTarget(self, action: #selector(refit), for: .touchUpInside)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
+        if subviews.contains(where: { $0.gestureRecognizers?.contains(where: {
+            $0.state == .began || $0.state == .changed
+        }) == true }) { manual = true }
+    }
+    @objc private func refit() {
+        manual = false
+        if let rect = fitted {
+            setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 100,left: 38,bottom: 58,right: 38), animated: false)
+        }
+    }
+    func render(_ rows: [[Double]]) {
+        var coords = [CLLocationCoordinate2D](), colors = [UIColor](), lengths = [CGFloat]()
+        var rect = MKMapRect.null
+        var markers = [MKPointAnnotation]()
+        func flush() {
+            defer { coords.removeAll(); colors.removeAll(); lengths.removeAll() }
+            guard coords.count > 1, let total = lengths.last, total > 0 else { return }
+            let line = MKPolyline(coordinates: coords, count: coords.count)
+            colors[0] = colors[1]
+            palette[ObjectIdentifier(line)] = (colors, lengths.map { $0 / total })
+            addOverlay(line, level: .aboveRoads)
+        }
+        removeOverlays(overlays)
+        removeAnnotations(annotations)
+        palette.removeAll()
+        for (index,row) in rows.enumerated() {
+            guard row.count == 7 else { flush(); continue }
+            let c = CLLocationCoordinate2D(latitude: row[0], longitude: row[1])
+            guard CLLocationCoordinate2DIsValid(c) else { flush(); continue }
+            if row[5] > 0 { flush() }
+            let pt = MKMapPoint(c)
+            rect = rect.union(MKMapRect(origin: pt,size: MKMapSize(width: 1,height: 1)))
+            if index == 0 || index == rows.count-1 || row[6] > 0 {
+                let mark = MKPointAnnotation()
+                mark.coordinate = c
+                mark.title = index == rows.count-1 ? (isReview ? "终点" : "当前位置") : index == 0 ? "起点" : "折返"
+                markers.append(mark)
+            }
+            let increment = coords.last.map { MKMapPoint($0).distance(to: pt) } ?? 0
+            if increment == 0 && !coords.isEmpty { continue }
+            lengths.append((lengths.last ?? 0) + increment)
+            coords.append(c)
+            colors.append(UIColor(red:row[2]/255, green:row[3]/255, blue:row[4]/255, alpha:1))
+        }
+        flush()
+        addAnnotations(markers)
+        guard !rect.isNull else { return }
+        let minimum = (isReview ? 36.0 : 85.0) * MKMapPointsPerMeterAtLatitude(rect.origin.coordinate.latitude)
+        let next = rect.insetBy(dx:min(0,(rect.width-minimum)/2),dy:min(0,(rect.height-minimum)/2))
+        if !manual && (fitted == nil || !visibleMapRect.insetBy(dx:visibleMapRect.width*0.10,dy:visibleMapRect.height*0.18).contains(rect)) {
+            fitted = next
+            refit()
+        } else { fitted = next }
+    }
+    func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+        guard let line = overlay as? MKPolyline, let (colors, stops) = palette[ObjectIdentifier(line)]
+            else { return MKOverlayRenderer(overlay: overlay) }
+        let stroke = MKGradientPolylineRenderer(polyline: line)
+        stroke.lineWidth = 6
+        stroke.lineJoin = .round
+        stroke.lineCap = .round
+        stroke.setColors(colors, locations: stops)
+        return stroke
+    }
+    func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+        guard let mark = annotation as? MKPointAnnotation else { return nil }
+        let pin = MKAnnotationView(annotation: mark, reuseIdentifier: nil)
+        let turn = mark.title == "折返"
+        pin.image = UIGraphicsImageRenderer(size: CGSize(width:24,height:24)).image { _ in
+            let dot = UIBezierPath(ovalIn: CGRect(x:turn ? 1:4,y:turn ? 1:4,width:turn ? 22:16,height:turn ? 22:16))
+            (mark.title == "终点" || mark.title == "当前位置" ? UIColor.systemOrange : UIColor(red:0.06,green:0.23,blue:0.2,alpha:1)).setFill()
+            dot.fill(); UIColor.white.setStroke(); dot.lineWidth = 2; dot.stroke()
+            if turn { UIImage(systemName:"arrow.uturn.backward")?.withTintColor(.white).draw(in:CGRect(x:6,y:6,width:12,height:12)) }
+        }
+        pin.displayPriority = .required
+        pin.accessibilityLabel = mark.title
+        return pin
+    }
+}

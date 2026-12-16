@@ -97,3 +97,40 @@ window.nativeWalk = (() => {
   }
   return {start,begin,pause,clear,poll,isRunning};
 })();
+
+// Keep the map in the fixed recording pane. A detached sheet must never obscure the next screen.
+window.walkMap = (() => {
+  const plugin = window.Capacitor?.Plugins?.WalkMap;
+  if (!plugin) return null;
+  let box, count = -1, height = 0;
+  function payload(pts, analysis) {
+    const turns = new Set(analysis.turns), gaps = new Set(analysis.breaks);
+    return pts.map((p,i)=>[+p.lat,+p.lng,...paceRGB(analysis.speeds[i]),+gaps.has(i),+turns.has(i)]);
+  }
+  function hide() {
+    if (box) plugin.hide().catch(()=>{});
+    box = null;
+    count = -1;
+  }
+  function update() {
+    const pane = document.querySelector('#gps-map');
+    if (!pane || !GPS.active || document.querySelector('.gps-confirm,.gps-fatal')) { hide(); return; }
+    if (!GPS.points.length || !pane.clientHeight || document.hidden) return;
+    const h = (pane.clientHeight-20)/window.innerHeight;
+    if (box === pane && count === GPS.points.length && height === h) return;
+    box = pane;
+    height = h;
+    count = GPS.points.length;
+    plugin.show({height:h,points:payload(GPS.points,trackAnalysis(GPS.points))}).catch(hide);
+  }
+  new MutationObserver(update).observe(document.querySelector('#sheet'),{childList:true});
+  window.addEventListener('resize',update);
+  document.addEventListener('visibilitychange',update);
+  async function review(pts,analysis,index) {
+    try {
+      await plugin.show({review:true,points:payload(pts.slice(0,index+1),analysis),
+        title:index===pts.length-1 ? '散步路线' : '走到这里'});
+    } catch { alert('暂时无法打开地图，仍可在日记里回放轨迹。'); }
+  }
+  return {update,hide,review};
+})();

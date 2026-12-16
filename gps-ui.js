@@ -34,6 +34,10 @@ function loadGoogleMaps() {
 }
 
 function paceLegend() {
+  if (window.nativeWalk) return `<div class="speed-scale">
+    <div><span>慢走</span><span>散步</span><span>快走</span><span>小跑</span></div>
+    <b style="background:linear-gradient(90deg,${PACE_STOPS.map(c=>'rgb('+c+')').join(',')})"></b>
+    <div><small>0</small><small>2</small><small>4</small><small>6</small><small>8+ km/h</small></div></div>`;
   return `<div class="walk-bands">${WALK_BANDS.map(b =>
     `<span><i style="background:${b.color}"></i>${b.name} ${b.range}</span>`).join('')}<small>km/h</small></div>`;
 }
@@ -98,23 +102,43 @@ async function reviewTrack(box, pts, analysis) {
     };
     draw(pts.length-1);
   } catch {
-    const xy = projectStops(pts,320,214);
-    const positions = xy.map(([x,y]) => x.toFixed(2)+','+y.toFixed(2));
-    draw = i => {
-      const lines = analysis.runs.filter(r=>r.from<i).map(r =>
-        `<path d="M${positions.slice(r.from,Math.min(i,r.end)+1).join(' L')}" fill="none" stroke="${WALK_BANDS[r.band].color}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
-      box.innerHTML = `<div class="route-sketch offline-track">
-        <svg viewBox="0 0 320 214" role="img" aria-label="GPS 轨迹，北朝上">
-          ${lines}
-          ${isolated.filter(n=>n<=i).map(n=>`<circle cx="${xy[n][0]}" cy="${xy[n][1]}" r="3" style="fill:#847f7a;stroke:white;stroke-width:1"/>`).join('')}
-          ${analysis.turns.filter(n=>n<=i).map(n=>turnBadge(...xy[n])).join('')}
-          <circle cx="${xy[0][0]}" cy="${xy[0][1]}" r="5" style="stroke:#253c39"/>
-          <circle cx="${xy[i][0]}" cy="${xy[i][1]}" r="6" style="fill:#ce5326;stroke:white"/>
-        </svg><span>GPS 轨迹 · 北朝上</span></div>`;
-    };
-    draw(pts.length-1);
+    if (window.nativeWalk) {
+      const canvas = document.createElement('canvas');
+      canvas.style.cssText = 'width:100%;height:100%;display:block';
+      canvas.setAttribute('aria-label','散步轨迹，北朝上');
+      box.replaceChildren(canvas);
+      const w = box.clientWidth, h = box.clientHeight;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = w*dpr; canvas.height = h*dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr,dpr);
+      const projected = projectStops(pts,w,h);
+      draw = i => {
+        ctx.clearRect(0,0,w,h);
+        paintPace(ctx,pts,analysis,i,p=>projected[p]);
+      };
+      draw(pts.length-1);
+    } else {
+      const xy = projectStops(pts,320,214);
+      const positions = xy.map(([x,y]) => x.toFixed(2)+','+y.toFixed(2));
+      draw = i => {
+        const lines = analysis.runs.filter(r=>r.from<i).map(r =>
+          `<path d="M${positions.slice(r.from,Math.min(i,r.end)+1).join(' L')}" fill="none" stroke="${WALK_BANDS[r.band].color}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
+        box.innerHTML = `<div class="route-sketch offline-track">
+          <svg viewBox="0 0 320 214" role="img" aria-label="GPS 轨迹，北朝上">
+            ${lines}
+            ${isolated.filter(n=>n<=i).map(n=>`<circle cx="${xy[n][0]}" cy="${xy[n][1]}" r="3" style="fill:#847f7a;stroke:white;stroke-width:1"/>`).join('')}
+            ${analysis.turns.filter(n=>n<=i).map(n=>turnBadge(...xy[n])).join('')}
+            <circle cx="${xy[0][0]}" cy="${xy[0][1]}" r="5" style="stroke:#253c39"/>
+            <circle cx="${xy[i][0]}" cy="${xy[i][1]}" r="6" style="fill:#ce5326;stroke:white"/>
+          </svg><span>GPS 轨迹 · 北朝上</span></div>`;
+      };
+      draw(pts.length-1);
+    }
   }
   const slider = box.parentElement?.querySelector('[data-replay]');
+  const expand = box.parentElement?.querySelector('[data-apple-route]');
+  if (expand) expand.onclick = ()=>window.walkMap.review(pts,analysis,Number(slider?.value ?? pts.length-1));
   if (!slider) return;
   const label = box.parentElement.querySelector('[data-replay-text]');
   const update = () => {
@@ -303,6 +327,32 @@ function gpsMapStyle() {
 }
 
 /* 无底图时的降级：自绘轨迹 */
+function paintPace(ctx,pts,analysis,index,xy) {
+  const gaps = new Set(analysis.breaks);
+  ctx.lineWidth=5; ctx.lineCap='round'; ctx.lineJoin='round';
+  for (let i=1;i<=index;i++) {
+    if (gaps.has(i)) continue;
+    const a=xy(i-1), b=xy(i);
+    const gradient=ctx.createLinearGradient(...a,...b);
+    const end=analysis.speeds[i], start=end==null ? null : analysis.speeds[i-1] ?? end;
+    gradient.addColorStop(0,'rgb('+paceRGB(start)+')');
+    gradient.addColorStop(1,'rgb('+paceRGB(end)+')');
+    ctx.strokeStyle=gradient;
+    ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
+  }
+  function dot(i,r,color) {
+    ctx.beginPath(); ctx.arc(...xy(i),r,0,2*Math.PI);
+    ctx.fillStyle=color;ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='white';ctx.stroke();
+  }
+  for (const i of gaps) if (i<=index && (i===index || gaps.has(i+1))) dot(i,4,'#847f7a');
+  for (const i of analysis.turns) if(i<=index) {
+    dot(i,10,'#173d36');
+    ctx.fillStyle='white';ctx.font='bold 15px sans-serif';ctx.textAlign='center';
+    ctx.fillText('↶',xy(i)[0],xy(i)[1]+5);
+  }
+  dot(0,5,'#173d36');dot(index,7,'#d75228');
+}
+
 function gpsDrawCanvas() {
   const cv = $('#gps-canvas');
   if (!cv) return;
@@ -342,6 +392,7 @@ function gpsDrawCanvas() {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   const analysis = trackAnalysis(pts);
+  if (window.nativeWalk) return paintPace(ctx,pts,analysis,pts.length-1,i=>[px(pts[i]),py(pts[i])]);
   for (const run of analysis.runs) {
     ctx.strokeStyle = WALK_BANDS[run.band].color;
     ctx.beginPath();
@@ -391,6 +442,7 @@ function gpsOnUpdate() {
 
 
   // 地图
+  window.walkMap?.update();
   if (gmap && gmapPath) {
     const pts = GPS.points;
     paintGoogleTrack(gmap,gmapPath,pts,trackAnalysis(pts),pts.length-1);
@@ -597,6 +649,7 @@ async function openTrackSummary(res) {
     <div class="section">
       ${incomplete ? `<div class="note-box warn" style="margin-bottom:10px">${icon('alert')}<span><b>轨迹可能不完整</b><br>${longest >= 60 ? '相邻定位点最长间隔 '+gapText+'（含暂停）。' : ''}${analysis.suspect.length ? '已跳过 '+analysis.suspect.length+' 段异常位移。' : ''}原记录距离仅供参考。</span></div>` : ''}
       <div class="track-map" id="track-map"></div>
+      ${window.walkMap && pts.length ? `<button class="apple-route" data-apple-route>${icon('map')}在 Apple 地图上查看</button>` : ''}
       ${pts.length>1 ? `${paceLegend()}
         <div class="walk-replay">
           <label for="walk-scrub">拖动回看</label><output data-replay-text></output>
