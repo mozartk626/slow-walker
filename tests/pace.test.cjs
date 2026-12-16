@@ -1,0 +1,72 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+function setup(extra={}) {
+  const src=fs.readFileSync(__dirname+'/../gps.js','utf8');
+  return vm.runInNewContext(src+`
+    saveDraft = () => {};
+    Object.assign(GPS,{active:true,breakSegment:true,lastFixAt:0});
+    ({GPS,gpsOnPoint,trackAnalysis,loadTrackPoints})
+  `,{document:{addEventListener(){}},window:{addEventListener(){}},gpsOnUpdate(){},...extra});
+}
+function fix(m,sec,speed=1,accuracy=4) {
+  return {coords:{latitude:1.32+m/111195,longitude:103.8,accuracy,speed},timestamp:1700000000000+sec*1000};
+}
+test('accurate short steps, repeated positions and an out-and-back retain measured turns',()=>{
+  const {GPS,gpsOnPoint,trackAnalysis}=setup();
+  [0,1.5,3,4.5,6,7.5,6,4.5,3,1.5,0].forEach((x,i)=>gpsOnPoint(fix(x,i)));
+  assert.equal(GPS.points.length,11);
+  assert(Math.abs(GPS.distanceM-15)<0.1);
+  const a=trackAnalysis(GPS.points);
+  assert.equal(a.turns.length,1);
+  assert.equal(a.turns[0],5);
+});
+test('jitter and jumps do not rewrite timestamps or add distance across GPS gaps',()=>{
+  const {GPS,gpsOnPoint,trackAnalysis}=setup();
+  [fix(0,0),fix(.5,1),fix(2,2,0),fix(100,3),fix(40,4,1,100),fix(50,30),fix(52,32)].forEach(gpsOnPoint);
+  assert.equal(GPS.points[0].at,new Date(1700000000000).toISOString());
+  assert.equal(GPS.points.length,3);
+  assert(Math.abs(GPS.distanceM-2)<0.1);
+  assert.equal(trackAnalysis(GPS.points).runs[0].from,1);
+});
+test('speed colours, unknown times, pauses and historical estimates',()=>{
+  const {trackAnalysis}=setup();
+  const points=[0,1,2,3,4,5,6].map(i=>({lat:1.3+i/111195,lng:103.8,at:new Date(1000*i).toISOString()}));
+  points[1].speed=0; points[2].speed=1; points[3].speed=2;
+  points[4].segmentStart=true; points[6].at=null;
+  const result=trackAnalysis(points);
+  assert.deepEqual(Array.from(result.runs,r=>r.band),[0,1,2,1,3]);
+  assert.equal(result.speeds[4],null);
+  assert(Math.abs(result.speeds[5]-3.6)<.1);
+});
+test('long cloud tracks retain their end and segment boundaries',async()=>{
+  const rows=Array.from({length:1201},(_,i)=>({seq:i+(i>=500?1:0),speed_mps:0.4,accuracy_m:4}));
+  const sb={from(){return this},select(){return this},eq(){return this},order(){return this},
+    gt(_,v){this.cursor=v;return this},limit(n){return {data:rows.filter(p=>p.seq>this.cursor).slice(0,n)}}};
+  const points=await setup({account:{sb}}).loadTrackPoints(1);
+  assert.equal(points.length,1201);
+  assert(points[500].segmentStart);
+  assert.equal(points[1200].speed,0.4);
+});
+
+test('Google map layers keep earlier legs and follow the replay cursor',()=>{
+  const src=fs.readFileSync(__dirname+'/../gps-ui.js','utf8');
+  class Layer {
+    constructor(opts){this.opts=opts}
+    setVisible(v){this.visible=v}
+    setPath(path){this.path=path}
+  }
+  const paint=vm.runInNewContext(src.slice(src.indexOf('function paintGoogleTrack'),src.indexOf('function turnBadge'))+'\npaintGoogleTrack',
+    {google:{maps:{Polyline:Layer,Marker:Layer,SymbolPath:{CIRCLE:0}}},WALK_BANDS:[{color:'blue'},{color:'green'}]});
+  const layers={lines:[],turns:[]},pts=[1,2,3,4,5].map(lat=>({lat,lng:103.8}));
+  const analysis={runs:[{from:0,end:2,band:0},{from:3,end:4,band:1}],turns:[2]};
+  paint({},layers,pts,analysis,4);
+  assert.deepEqual(layers.lines.map(l=>l.path.length),[3,2]);
+  paint({},layers,pts,analysis,1);
+  assert.equal(layers.lines[0].path.length,2);
+  assert(!layers.lines[1].visible && !layers.turns[0].visible);
+  paint({},layers,pts,analysis,4);
+  assert(layers.lines[1].visible && layers.turns[0].visible);
+});

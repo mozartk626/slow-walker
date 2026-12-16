@@ -6,7 +6,7 @@
    ========================================================= */
 
 let gmap = null;            // google.maps.Map
-let gmapPath = null;        // google.maps.Polyline
+let gmapPath = null;        // speed polylines and turn markers
 let gmapDot = null;         // 当前位置
 let gmapMarks = [];         // 路上拍的点
 let gpsTimer = null;        // 每秒刷新计时
@@ -30,6 +30,99 @@ function loadGoogleMaps() {
     document.head.appendChild(s);
   });
   return gmapsLoading;
+}
+
+function paceLegend() {
+  return `<div class="walk-bands">${WALK_BANDS.map(b =>
+    `<span><i style="background:${b.color}"></i>${b.name} ${b.range}</span>`).join('')}<small>km/h</small></div>`;
+}
+
+function paintGoogleTrack(map, layers, pts, analysis, index) {
+  let count = 0;
+  for (const run of analysis.runs) {
+    if (run.from >= index) break;
+    const end = Math.min(index,run.end);
+    const layer = layers.lines[count] ||= new google.maps.Polyline({
+      map,strokeColor:WALK_BANDS[run.band].color,strokeWeight:5,clickable:false,zIndex:count
+    });
+    if (layer.end !== end) {
+      layer.setPath(pts.slice(run.from,end+1).map(p => ({lat:+p.lat,lng:+p.lng})));
+      layer.end = end;
+    }
+    layer.setVisible(true);
+    count++;
+  }
+  for (; count<layers.lines.length;count++) layers.lines[count].setVisible(false);
+  analysis.turns.forEach((i,n) => {
+    const marker = layers.turns[n] ||= new google.maps.Marker({
+      position:{lat:+pts[i].lat,lng:+pts[i].lng},map,title:'可能的折返点',
+      icon:{path:google.maps.SymbolPath.CIRCLE,scale:10,fillColor:'#253c39',fillOpacity:1,strokeColor:'white',strokeWeight:2},
+      label:{text:'↶',color:'white',fontSize:'16px'}
+    });
+    marker.setVisible(i<=index);
+  });
+}
+
+function turnBadge(x,y) {
+  return `<g transform="translate(${x} ${y})"><circle r="10" style="fill:#253c39;stroke:white;stroke-width:2"/>
+    <text y="5" text-anchor="middle" font-size="16" fill="white">↶</text></g>`;
+}
+
+async function reviewTrack(box, pts, analysis) {
+  let draw;
+  try {
+    await loadGoogleMaps();
+    if (!box.isConnected) return;
+    const path = pts.map(p => ({lat:+p.lat, lng:+p.lng}));
+    const map = new google.maps.Map(box, {
+      center:path[0],zoom:17,disableDefaultUI:true,gestureHandling:'greedy',styles:gpsMapStyle()
+    });
+    const layers = {lines:[],turns:[]};
+    const point = (position,color,scale) => new google.maps.Marker({position,map,
+      icon:{path:google.maps.SymbolPath.CIRCLE,scale,fillColor:color,fillOpacity:1,strokeColor:'white',strokeWeight:2}});
+    point(path[0],'#253c39',6);
+    const cursor = point(path.at(-1),'#ce5326',7);
+    if (pts.length>1) {
+      const bounds = new google.maps.LatLngBounds();
+      path.forEach(p => bounds.extend(p));
+      map.fitBounds(bounds,30);
+    }
+    draw = i => {
+      paintGoogleTrack(map,layers,path,analysis,i);
+      cursor.setPosition(path[i]);
+    };
+    draw(pts.length-1);
+  } catch {
+    const xy = projectStops(pts,320,214);
+    const positions = xy.map(([x,y]) => x.toFixed(2)+','+y.toFixed(2));
+    draw = i => {
+      const lines = analysis.runs.filter(r=>r.from<i).map(r =>
+        `<path d="M${positions.slice(r.from,Math.min(i,r.end)+1).join(' L')}" fill="none" stroke="${WALK_BANDS[r.band].color}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
+      box.innerHTML = `<div class="route-sketch offline-track">
+        <svg viewBox="0 0 320 214" role="img" aria-label="GPS 轨迹，北朝上">
+          ${lines}
+          ${analysis.turns.filter(n=>n<=i).map(n=>turnBadge(...xy[n])).join('')}
+          <circle cx="${xy[0][0]}" cy="${xy[0][1]}" r="5" style="stroke:#253c39"/>
+          <circle cx="${xy[i][0]}" cy="${xy[i][1]}" r="6" style="fill:#ce5326;stroke:white"/>
+        </svg><span>GPS 轨迹 · 北朝上</span></div>`;
+    };
+    draw(pts.length-1);
+  }
+  const slider = box.parentElement?.querySelector('[data-replay]');
+  if (!slider) return;
+  const label = box.parentElement.querySelector('[data-replay-text]');
+  const update = () => {
+    const i = Number(slider.value);
+    const date = new Date(pts[i].at);
+    const clock = Number.isFinite(date.getTime()) ? date.toLocaleTimeString('en-GB',{hour12:false}) : '第 '+(i+1)+' 点';
+    const speed = analysis.speeds[i];
+    const text = clock + ' · ' + (speed == null ? '速度未知' : speed.toFixed(1)+' km/h');
+    label.textContent = text;
+    slider.setAttribute('aria-valuetext',text);
+  };
+  slider.oninput = () => { draw(Number(slider.value)); update(); };
+  slider.disabled = false;
+  update();
 }
 
 /* ---------------- 记录页 ---------------- */
@@ -65,6 +158,7 @@ async function openGpsRecord(routeId = null) {
           <p class="k">时长</p>
         </div>
       </div>
+      ${paceLegend()}
       <p class="gps-tip">请保持页面打开，锁屏可能中断定位。照片仅存本机。</p>
       <div class="gps-actions">
         <button class="gps-btn-photo" data-gps-photo aria-label="拍一张">
@@ -161,13 +255,7 @@ async function gpsSetupMap() {
     styles: gpsMapStyle()
   });
 
-  gmapPath = new google.maps.Polyline({
-    path: [],
-    strokeColor: '#D56C4F',
-    strokeOpacity: 0.95,
-    strokeWeight: 5,
-    map: gmap
-  });
+  gmapPath = {lines:[],turns:[]};
 
   gmapDot = new google.maps.Marker({
     position: center,
@@ -181,6 +269,7 @@ async function gpsSetupMap() {
       strokeWeight: 3
     }
   });
+  gpsOnUpdate();
 }
 
 function gpsMapStyle() {
@@ -236,10 +325,21 @@ function gpsDrawCanvas() {
   ctx.lineWidth = 4;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  ctx.strokeStyle = '#D56C4F';
-  ctx.beginPath();
-  pts.forEach((p, i) => i && !p.segmentStart ? ctx.lineTo(px(p), py(p)) : ctx.moveTo(px(p), py(p)));
-  ctx.stroke();
+  const analysis = trackAnalysis(pts);
+  for (const run of analysis.runs) {
+    ctx.strokeStyle = WALK_BANDS[run.band].color;
+    ctx.beginPath();
+    ctx.moveTo(px(pts[run.from]),py(pts[run.from]));
+    for (let i=run.from+1;i<=run.end;i++) ctx.lineTo(px(pts[i]),py(pts[i]));
+    ctx.stroke();
+  }
+  for (const i of analysis.turns) {
+    const x = px(pts[i]), y = py(pts[i]);
+    ctx.fillStyle = '#253c39';
+    ctx.beginPath(); ctx.arc(x,y,10,0,7); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '16px sans-serif';
+    ctx.fillText('↶',x,y+5);
+  }
 
   // 起点
   ctx.fillStyle = '#9A8B80';
@@ -283,11 +383,11 @@ function gpsOnUpdate() {
 
   // 地图
   if (gmap && gmapPath) {
-    const path = GPS.points.map(p => ({ lat: p.lat, lng: p.lng }));
-    const segment = GPS.points.findLastIndex(p => p.segmentStart);
-    gmapPath.setPath(path.slice(Math.max(0, segment)));
-    if (path.length) {
-      const last = path[path.length - 1];
+    const pts = GPS.points;
+    paintGoogleTrack(gmap,gmapPath,pts,trackAnalysis(pts),pts.length-1);
+    if (pts.length) {
+      const {lat,lng} = pts.at(-1);
+      const last = {lat,lng};
       if (gmapDot) gmapDot.setPosition(last);
       if (gmap.getZoom() === 11) gmap.setZoom(17);
       gmap.panTo(last);
@@ -394,6 +494,8 @@ async function openTrackSummary(res) {
   ).catch(() => rec.points || []);
 
   if (owner !== walkOwner() || GPS.active) return;
+  const analysis = trackAnalysis(pts);
+  for (const i of analysis.breaks) pts[i].segmentStart = true;
   const distanceM = rec.distance_m != null ? rec.distance_m : (rec.distanceM || 0);
   const minutes = rec.minutes || 0;
   const startedAt = rec.started_at || rec.startedAt;
@@ -443,6 +545,12 @@ async function openTrackSummary(res) {
 
     <div class="section">
       <div class="track-map" id="track-map"></div>
+      ${pts.length>1 ? `${paceLegend()}
+        <div class="walk-replay">
+          <label for="walk-scrub">拖动回看</label><output data-replay-text></output>
+          <input id="walk-scrub" data-replay disabled type="range" min="0" max="${pts.length-1}" value="${pts.length-1}">
+        </div>
+        <p class="gps-tip">${analysis.turns.length ? '↶ 可能的折返点 · ' : ''}${analysis.breaks.length ? '暂停或信号中断处已断开。' : ''}速度为 GPS 估算，重叠路段可拖动分开看。</p>` : ''}
     </div>
 
     ${unsyncedNote}
@@ -538,42 +646,7 @@ async function openTrackSummary(res) {
     box.innerHTML = `<div class="photo-empty">${icon('map')}<span>这条没有轨迹点</span></div>`;
     return;
   }
-  try {
-    if (pts.some(p => p.segmentStart)) throw new Error('segmented track');
-    await loadGoogleMaps();
-    const path = pts.map(p => ({ lat: Number(p.lat), lng: Number(p.lng) }));
-    const map = new google.maps.Map(box, {
-      zoom: 16,
-      disableDefaultUI: true,
-      gestureHandling: 'greedy',
-      styles: gpsMapStyle()
-    });
-    const line = new google.maps.Polyline({
-      path,
-      strokeColor: '#D56C4F',
-      strokeWeight: 5,
-      map
-    });
-    new google.maps.Marker({
-      position: path[0], map,
-      icon: { path: google.maps.SymbolPath.CIRCLE, scale: 6, fillColor: '#9A8B80', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 }
-    });
-    new google.maps.Marker({
-      position: path[path.length - 1], map,
-      icon: { path: google.maps.SymbolPath.CIRCLE, scale: 7, fillColor: '#D56C4F', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 3 }
-    });
-    const bounds = new google.maps.LatLngBounds();
-    path.forEach(p => bounds.extend(p));
-    map.fitBounds(bounds, 28);
-  } catch (e) {
-    const xy = projectStops(pts, 320, 214);
-    const line = xy.map(([x,y], i) => (i && !pts[i].segmentStart ? 'L' : 'M') + x + ',' + y).join(' ');
-    box.innerHTML = `<div class="route-sketch offline-track">
-      <svg viewBox="0 0 320 214" role="img" aria-label="实际 GPS 轨迹，北朝上">
-        <path d="${line}" fill="none" stroke="var(--forest)" stroke-width="4" stroke-linejoin="round"/>
-        ${[xy[0],xy.at(-1)].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="5"/>`).join('')}
-      </svg><span>GPS 轨迹 · 北朝上</span></div>`;
-  }
+  await reviewTrack(box,pts,analysis);
 }
 
 // No locations, GPS geometry, user photos or notes leave the diary through this image.

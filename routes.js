@@ -138,7 +138,7 @@ const Routes = (() => {
       : `t${Date.now()}${Math.random().toString(36).slice(2, 8)}`;
     const distanceM = rec.distance_m != null ? rec.distance_m : (rec.distanceM || 0);
     const minutes = rec.minutes || 0;
-    const pts = (rec.points || []).map(p => ({ lat: Number(p.lat), lng: Number(p.lng) })).filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+    const pts = (rec.points || []).map(p => ({ lat: Number(p.lat), lng: Number(p.lng), segmentStart: !!p.segmentStart })).filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng));
     return {
       id: `u-${uid}`,
       source: 'track',

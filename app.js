@@ -606,7 +606,7 @@ function waypointPreview(r) {
   }
   const xy = projectStops(points, 320, 88);
   return `<div class="route-sketch"><svg viewBox="0 0 320 88" aria-hidden="true">
-    <polyline points="${xy.map(p => p.join(',')).join(' ')}"/>
+    <path d="${xy.map(([x,y],i) => (!i || points[i].segmentStart ? 'M' : 'L') + x + ',' + y).join(' ')}" fill="none" stroke="var(--forest)" stroke-width="3"/>
     ${(r.mine ? [xy[0], xy.at(-1)] : xy).map(([x,y]) => `<circle cx="${x}" cy="${y}" r="5"/>`).join('')}
     </svg><span>${r.mine ? '已走轨迹' : '途经点示意'}</span></div>`;
 }

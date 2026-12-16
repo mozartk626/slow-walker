@@ -72,7 +72,7 @@ const TrackStore = (() => {
       note: rec.note || null,
       mood: rec.mood || null,
       weather: rec.weather || null,
-      points: (rec.points || []).map(p => ({ lat: p.lat, lng: p.lng, at: p.at, segmentStart: !!p.segmentStart })),
+      points: (rec.points || []).map(p => ({ lat: p.lat, lng: p.lng, at: p.at, speed: p.speed ?? null, accuracy: p.accuracy ?? null, segmentStart: !!p.segmentStart })),
       syncedTrackId: rec.syncedTrackId || null,
       savedAt: Date.now()
     };
@@ -166,7 +166,7 @@ const TrackStore = (() => {
   async function pointsOf(rec) {
     if (!rec) return [];
     if (Array.isArray(rec.points) && rec.points.length) {
-      return rec.points.map((p, i) => ({ seq: i, lat: p.lat, lng: p.lng, at: p.at, segmentStart: !!p.segmentStart }));
+      return rec.points.map((p, i) => ({ seq: i, lat: p.lat, lng: p.lng, at: p.at, speed: p.speed ?? null, accuracy: p.accuracy ?? null, segmentStart: !!p.segmentStart }));
     }
     if (typeof loadTrackPoints === 'function' && rec.id != null) {
       return loadTrackPoints(rec.id).catch(() => []);
@@ -204,12 +204,16 @@ const TrackStore = (() => {
 
         const tid = inserted = data.id;
         const pts = r.points || [];
+        // Leave one unused sequence number at each pause, without a schema migration.
+        let seq = -1;
         // 分批写点，避免单次请求过大
         for (let i = 0; i < pts.length; i += 200) {
-          const chunk = pts.slice(i, i + 200).map((p, j) => ({
+          const chunk = pts.slice(i, i + 200).map(p => ({
             track_id: tid,
             user_id: owner,
-            seq: i + j,
+            seq: (seq += p.segmentStart && seq >= 0 ? 2 : 1),
+            accuracy_m: p.accuracy ?? null,
+            speed_mps: p.speed ?? null,
             lat: p.lat,
             lng: p.lng,
             at: p.at

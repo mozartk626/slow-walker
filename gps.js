@@ -12,7 +12,64 @@ const GPS = {
 };
 
 const GPS_MIN_ACCURACY = 50;     // 精度差于 50m 的点丢掉
-const GPS_MIN_STEP_M = 3;        // 小于 3m 的移动当作抖动
+// Speed bands are for walking, in km/h. A missing reading is not zero.
+const WALK_BANDS = [
+  {name:'慢走', range:'<2', color:'#2564b5'},
+  {name:'散步', range:'2–5', color:'#08765d'},
+  {name:'快走', range:'≥5', color:'#ce5326'},
+  {name:'未知', range:'', color:'#847f7a'}
+];
+const GPS_GAP_MS = 20000;
+
+function trackBreak(a,b) {
+  return !!b.segmentStart || Date.parse(b.at) - Date.parse(a.at) > GPS_GAP_MS;
+}
+
+// One entry per measured point. Never infer speed across pauses or GPS outages.
+function trackAnalysis(pts) {
+  const runs = [], turns = [], speeds = [null], breaks = [];
+  let start = 0, windowStart = 0, lastTurn = -Infinity;
+  const distances = [0];
+  for (let i=1; i<pts.length; i++) {
+    const p = pts[i], prev = pts[i-1];
+    if (trackBreak(prev,p)) {
+      start = windowStart = i;
+      distances[i] = 0;
+      speeds.push(null);
+      breaks.push(i);
+      lastTurn = -Infinity;
+      continue;
+    }
+    distances[i] = distances[i-1] + haversineM(prev,p);
+    // Fall back to a short rolling window for devices without velocity and older diaries.
+    while (windowStart < i-1 && Date.parse(p.at)-Date.parse(pts[windowStart+1].at) >= 5000) windowStart++;
+    const seconds = (Date.parse(p.at)-Date.parse(pts[windowStart].at))/1000;
+    const speed = Number.isFinite(p.speed) && p.speed >= 0 ? p.speed :
+      seconds > 0 ? (distances[i]-distances[windowStart])/seconds : null;
+    const kmh = speed == null || speed > 10 ? null : speed * 3.6;
+    speeds.push(kmh);
+    const band = kmh == null ? 3 : kmh < 2 ? 0 : kmh < 5 ? 1 : 2;
+    const run = runs.at(-1);
+    if (run && run.band === band && run.end === i-1) run.end = i;
+    else runs.push({from:i-1,end:i,band});
+
+    // Compare both legs over several metres to reject small heading changes.
+    let j = i-1;
+    while (j > start && distances[i]-distances[j] < 5) j--;
+    if (j <= start || distances[i]-distances[j] < 5 || distances[j]-lastTurn < 10) continue;
+    let k = j-1;
+    while (k > start && distances[j]-distances[k] < 5) k--;
+    const a = haversineM(pts[k],pts[j]), b = haversineM(pts[j],p);
+    if (a < 4 || b < 4) continue;
+    const c = haversineM(pts[k],p);
+    if ((c*c-a*a-b*b)/(2*a*b) < -0.78) {
+      turns.push(j);
+      lastTurn = distances[j];
+    }
+  }
+  return {runs,turns,speeds,breaks};
+}
+
 
 /* ---------------- 几何 ---------------- */
 function haversineM(a, b) {
@@ -141,6 +198,8 @@ function watchWalk() {
   GPS.resumedAt = Date.now();
   GPS.error = null;
   GPS.breakSegment = true;
+  GPS.lastFixAt = 0;
+  GPS.lastStationary = null;
   GPS.watchId = navigator.geolocation.watchPosition(
     pos => { if (generation === GPS.generation) gpsOnPoint(pos); },
     err => {
@@ -155,7 +214,7 @@ function watchWalk() {
         GPS.error = '定位已关闭，可保存已有路段';
       } else GPS.error = '定位信号弱，请到开阔的地方再试';
       gpsOnUpdate();
-    }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 }
+    }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
   );
   gpsRequestWakeLock();
   gpsOnUpdate();
@@ -189,46 +248,51 @@ async function gpsStart(routeId = null, draft = null) {
 function gpsOnPoint(pos) {
   if (!GPS.active || GPS.paused) return;
   const c = pos.coords;
-  if (c.accuracy && c.accuracy > GPS_MIN_ACCURACY) return;
-
+  if (!Number.isFinite(c.latitude) || !Number.isFinite(c.longitude)) return;
+  if (c.accuracy > GPS_MIN_ACCURACY) {
+    GPS.error = '信号弱，等待更准确的定位';
+    gpsOnUpdate();
+    return;
+  }
+  const time = pos.timestamp || Date.now();
+  if (time <= GPS.lastFixAt) return;
   const p = {
-    lat: c.latitude,
-    lng: c.longitude,
-    accuracy: c.accuracy || null,
-    speed: c.speed != null && c.speed >= 0 ? c.speed : null,
-    at: new Date(pos.timestamp || Date.now()).toISOString()
+    lat:c.latitude, lng:c.longitude, accuracy:c.accuracy || null,
+    speed:Number.isFinite(c.speed) && c.speed >= 0 ? c.speed : null,
+    at:new Date(time).toISOString()
   };
-
-  const prev = GPS.points[GPS.points.length - 1];
-
-  // 第一个点无论如何都留下 —— 站着不动也要有起点，
-  // 否则整趟记录会因为没有点而被丢掉。
-  if (!prev || GPS.breakSegment) {
+  const prev = GPS.points.at(-1);
+  const gap = prev && time - GPS.lastFixAt > GPS_GAP_MS;
+  if (!prev || GPS.breakSegment || gap) {
     p.segmentStart = !!prev;
     GPS.breakSegment = false;
-    GPS.points.push(p);
-    saveDraft();
-    GPS.error = null;
-    if (typeof gpsOnUpdate === 'function') gpsOnUpdate();
-    return;
+  } else {
+    const step = haversineM(prev,p);
+    const seconds = (time - Date.parse(prev.at))/1000;
+    if (seconds <= 0) return;
+    // Isolated teleports should not add distance or turn a walk into a sprint.
+    if (step > Math.max(12, seconds * 8)) return;
+    const precision = Math.max(p.accuracy || 12, prev.accuracy || 12);
+    const minStep = precision <= 6 ? (p.speed == null ? 2 : 1.25) : Math.min(7,precision * 0.28);
+    const still = p.speed != null && p.speed < 0.15;
+    if (step < (still ? Math.max(minStep,precision) : minStep)) {
+      GPS.lastStationary = p;
+      GPS.lastFixAt = time;
+      if (GPS.error) { GPS.error = null; gpsOnUpdate(); }
+      return;
+    }
+    // Resume from the last actual stationary fix after a long sniff stop.
+    if (seconds * 1000 > GPS_GAP_MS && GPS.lastStationary) {
+      GPS.points.push({...GPS.lastStationary,segmentStart:true});
+      GPS.distanceM += haversineM(GPS.lastStationary,p);
+    } else GPS.distanceM += step;
   }
-
-  const step = haversineM(prev, p);
-  if (step < GPS_MIN_STEP_M) {
-    // 抖动：不增加点数，但把最新的精度/时间更新到最后一个点上，
-    // 这样「最后定位时间」是真实的。
-    prev.at = p.at;
-    if (p.accuracy != null) prev.accuracy = p.accuracy;
-    return;
-  }
-  GPS.distanceM += step;
-
+  GPS.lastStationary = null;
+  GPS.lastFixAt = time;
   GPS.points.push(p);
   GPS.error = null;
-
-  if (GPS.points.length % 5 === 0) saveDraft();
-
-  if (typeof gpsOnUpdate === 'function') gpsOnUpdate();
+  if (!prev || p.segmentStart || GPS.points.length % 5 === 0) saveDraft();
+  gpsOnUpdate();
 }
 
 async function gpsStop(title) {
@@ -261,11 +325,21 @@ document.addEventListener('visibilitychange', () => {
 /* ---------------- 读回一条轨迹 ---------------- */
 async function loadTrackPoints(trackId) {
   if (!account.sb) return [];
-  const { data, error } = await account.sb
-    .from('track_points')
-    .select('seq,lat,lng,at')
-    .eq('track_id', trackId)
-    .order('seq', { ascending: true });
-  if (error) { console.warn('loadTrackPoints', error.message); return []; }
-  return data || [];
+  const points = [];
+  // Fetch by seq, including tracks longer than Supabase's response row limit.
+  for (;;) {
+    const { data, error } = await account.sb.from('track_points')
+      .select('seq,lat,lng,at,accuracy_m,speed_mps')
+      .eq('track_id',trackId).gt('seq',points.at(-1)?.seq ?? -1)
+      .order('seq',{ascending:true}).limit(500);
+    if (error) throw error;
+    if (!data?.length) break;
+    for (const p of data) {
+      const prev = points.at(-1);
+      points.push({seq:p.seq,lat:p.lat,lng:p.lng,at:p.at,accuracy:p.accuracy_m,
+        speed:p.speed_mps,segmentStart:!!prev && p.seq !== prev.seq+1});
+    }
+    if (data.length < 500) break;
+  }
+  return points;
 }

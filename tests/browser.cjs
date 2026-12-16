@@ -165,7 +165,7 @@ const path = require('node:path');
     await click('[data-start-this]');
     await page.waitForFunction(() => !!window.position);
     await page.evaluate(() => {
-      for (let i=0;i<5;i++) position({coords:{latitude:1.3+i*.0001,longitude:103.8+[0,0.00003,0.00016,0.00015,0.00023][i],accuracy:5},timestamp:Date.now()+i});
+      for (let i=0;i<5;i++) position({coords:{latitude:1.3+i*.0001,longitude:103.8+[0,0.00003,0.00016,0.00015,0.00023][i],accuracy:5,speed:[0,0.4,1,1.6,1.7][i]},timestamp:Date.now()-40000+i*8000});
     });
     await page.setInputFiles('[data-gps-file]','art/hello.webp');
     await page.waitForFunction(() => GPS.photos.length === 1);
@@ -184,7 +184,13 @@ const path = require('node:path');
     await page.fill('#gps-title','今天遇到一只小黄蝶。');
     await click('[data-gps-done]');
     await page.waitForSelector('.diary-photos img');
+    await page.waitForSelector('[data-replay]:enabled');
     await snap('summary');
+    assert.equal(await page.locator('#track-map path').count(),3);
+    await page.locator('[data-replay]').fill('1');
+    assert.equal(await page.locator('#track-map path').count(),1);
+    assert.match(await page.innerText('[data-replay-text]'),/1.4 km/);
+    await page.locator('[data-replay]').fill('5');
     assert.equal(await page.locator('.offline-track').count(),1);
     await click('[data-postcard]');
     await page.waitForSelector('.postcard img');
@@ -242,6 +248,17 @@ const path = require('node:path');
     assert.deepEqual(await page.evaluate(() => [state.visited.size,trackList.length,localDogName(),state.favorites.size]),[0,0,'',0]);
     await page.evaluate(() => signOut());
     assert.deepEqual(await page.evaluate(() => [trackList.length,localDogName()]),[1,'Mochi']);
+    await page.evaluate(async () => {
+      const coords=[[0,0],[12,0],[23,3],[32,11],[37,22],[37,35],[34,45],[38,55],[48,60],[58,60],[68,60],[58,60],[48,60],[38,55],[29,58],[19,60],[8,57],[0,49],[-3,34],[0,20],[0,10],[0,0]];
+      const points=coords.map(([x,y],i)=>({lat:1.3+y/111195,lng:103.8+x/111195,
+        speed:i<4?0.5:i<10?1.2:i<15?1.7:1,at:new Date(1700000000000+i*10000).toISOString()}));
+      await openTrackSummary({points,minutes:4,distance_m:237,started_at:points[0].at,note:'模拟散步 · 原路折返'});
+    });
+    await page.waitForSelector('[data-replay]:enabled');
+    assert.equal(await page.locator('#track-map svg text').count(),1);
+    await snap('turn');
+    await page.locator('[data-replay]').fill('9');
+    assert.equal(await page.locator('#track-map svg text').count(),0);
     assert.deepEqual(errors,[]);
     console.log('PASS onboarding, explore, GPS, recovery, photos, diary, account isolation');
   } finally { await browser.close(); }
