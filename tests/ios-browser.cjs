@@ -24,6 +24,7 @@ const path=require('node:path');
         for(let i=0;i<count;i++){sample(start+i,base+i*2);delete sessionStorage.first;}
       };
       window.Capacitor={Plugins:{WalkLocation:{
+        async recordingState(){return {running:sessionStorage.running==='yes'}},
         async begin(){sessionStorage.running='yes';sessionStorage.first='yes'},
         async read({offset}){return {rows:get().slice(offset),offset:get().length,precise:true,running:sessionStorage.running==='yes'}},
         async pause(opts){delete sessionStorage.running;return this.read(opts)},
@@ -38,6 +39,11 @@ const path=require('node:path');
     await page.evaluate(()=>batch(0,5,0));
     await page.waitForFunction(()=>GPS.points.length===5);
     await page.evaluate(()=>batch(5,600,10));
+    await page.reload();
+    await page.waitForFunction(()=>GPS.active && !GPS.paused && GPS.points.length===605 && !GPS.starting);
+    assert.equal(await page.evaluate(()=>sessionStorage.running),'yes');
+    // Whole process loss stops Core Location. Never restart it without user intent.
+    await page.evaluate(()=>delete sessionStorage.running);
     await page.reload();
     await page.click('[data-resume]');
     await page.waitForFunction(()=>GPS.paused && GPS.points.length===605 && !GPS.starting);

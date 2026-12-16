@@ -43,3 +43,13 @@ node tests/browser.cjs
 ```
 
 第一个测试用模拟定位队列验证界面重载、批量读回、暂停分段和最终保存。第二个测试覆盖原网页版流程。GitHub Actions 的 iPhone build 检查模拟器编译、启动和截图。后台定位仍需要真机验收。
+
+在 Mac 上单独检查 Swift 轨迹文件的增量读取和写入中断恢复，可执行
+
+```sh
+mkdir -p .swift-cache
+swiftc -module-cache-path .swift-cache ios/App/App/WalkLocation.swift tests/WalkLogTests.swift -o .swift-cache/test-log
+.swift-cache/test-log
+```
+
+如果仅界面重载，且当前账号的原生定位仍在运行，界面会自动回到记录页。如果整个进程已经停止，则由用户打开草稿后决定继续或保存。

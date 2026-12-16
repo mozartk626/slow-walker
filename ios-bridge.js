@@ -2,8 +2,8 @@
 window.nativeWalk = (() => {
   const plugin = window.Capacitor?.Plugins?.WalkLocation;
   let offset = 0, busy = false;
-  async function receive(stop = false) {
-    if (!GPS.active || GPS.owner !== walkOwner() || (!stop && (document.hidden || busy || GPS.paused))) return;
+  async function receive(stop = false, restoring = false) {
+    if (!GPS.active || GPS.owner !== walkOwner() || (!stop && !restoring && (document.hidden || busy || GPS.paused))) return;
     const generation = GPS.generation;
     busy = true;
     try {
@@ -24,6 +24,7 @@ window.nativeWalk = (() => {
         GPS.paused = wasPaused;
       }
       GPS.error = reply.warning || (!reply.precise ? '请在系统设置中开启精确位置' : null);
+      if (restoring) return reply.running;
       if (!reply.running && !stop) {
         GPS.elapsed = gpsElapsedMs();
         GPS.paused = true;
@@ -42,6 +43,7 @@ window.nativeWalk = (() => {
     GPS.paused = false;
     GPS.error = null;
     GPS.resumedAt = Date.now();
+    GPS.lastFixAt = 0;
     GPS.breakSegment = true;
     GPS.lastStationary = null;
     gpsOnUpdate();
@@ -54,8 +56,11 @@ window.nativeWalk = (() => {
     if (!plugin) throw new Error('原生定位组件未加载。');
     if (draft) {
       // Re-read after WebView/process loss. Existing points are deduplicated by timestamp.
-      await receive(true);
-      const end = GPS.lastFixAt;
+      const running = await receive(false, true);
+      const now = Date.now();
+      const end = running ? now : GPS.lastFixAt;
+      GPS.paused = !running;
+      GPS.resumedAt = now;
       if (draft.nativeRunning && end > draft.checkpoint) GPS.elapsed += end - draft.checkpoint;
       await saveDraft();
     } else {
@@ -84,5 +89,11 @@ window.nativeWalk = (() => {
     }
   }
   document.addEventListener('visibilitychange',poll);
-  return {start,begin,pause,clear,poll};
+  async function isRunning() {
+    if (!plugin) return false;
+    const owner = walkOwner();
+    const state = await plugin.recordingState({owner});
+    return owner === walkOwner() && state.running;
+  }
+  return {start,begin,pause,clear,poll,isRunning};
 })();

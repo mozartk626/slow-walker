@@ -136,7 +136,16 @@ async function openGpsRecord(routeId = null) {
   if (GPS.active || GPS.starting) return;
   GPS.starting = true;
   state.route = null;
-  const draft = await TrackStore.getLocal(draftKey()).catch(() => null);
+  const key = draftKey();
+  let draft;
+  try {
+    draft = await TrackStore.getLocal(key);
+    if (key !== draftKey()) { GPS.starting = false; return; }
+  } catch {
+    GPS.starting = false;
+    alert('无法读取上次散步，请检查本机存储后重试。');
+    return;
+  }
   gmap = null; gmapPath = null; gmapDot = null; gmapMarks = [];
   if (draft) routeId = draft.route_id;
   // 不登录也能记 —— 轨迹先存在本机，登录后可以同步到云端。

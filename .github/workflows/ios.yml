@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [codex/ios-walk, main]
-    paths: ['ios/**', '*.js', 'scripts/ios-assets.cjs', 'index.html', 'package*.json', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'tests/WalkLogTests.swift', '*.js', 'scripts/ios-assets.cjs', 'index.html', 'package*.json', '.github/workflows/ios.yml']
 permissions:
   contents: read
 jobs:
@@ -18,6 +18,10 @@ jobs:
         with:
           node-version: 24
       - run: npm ci && npm test && npm run build:ios
+      - name: Verify interrupted native recording
+        run: |
+          swiftc ios/App/App/WalkLocation.swift tests/WalkLogTests.swift -o "$RUNNER_TEMP/test-log"
+          "$RUNNER_TEMP/test-log"
       - name: Build without signing
         run: |
           set -o pipefail

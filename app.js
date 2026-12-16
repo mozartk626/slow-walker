@@ -999,6 +999,11 @@ async function showDraft() {
   button.textContent = '上次散步尚未结束 · 继续或保存 →';
   button.onclick = () => openGpsRecord();
   main.prepend(button);
+  // An iOS WebView can be recreated while Core Location is still recording.
+  if (window.nativeWalk && await window.nativeWalk.isRunning().catch(() => false)
+      && key === draftKey() && button.isConnected && !GPS.active && !GPS.starting) {
+    openGpsRecord();
+  }
 }
 
 function render() {

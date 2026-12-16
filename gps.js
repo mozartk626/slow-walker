@@ -272,7 +272,7 @@ async function gpsStart(routeId = null, draft = null) {
     if (!perm.ok) throw new Error(perm.reason);
   }
   Object.assign(GPS, {
-    owner: walkOwner(), active: true, paused: true, points: draft?.points || [],
+    owner: walkOwner(), active: true, paused: true, breakSegment: false, lastStationary: null, points: draft?.points || [],
     startedAt: draft ? Date.parse(draft.started_at) : Date.now(), elapsed: draft?.elapsed || 0,
     distanceM: draft?.distance_m || 0, photos: draft?.photos || [], error: null,
     title: draft?.note || '', routeId: draft?.route_id || routeId
