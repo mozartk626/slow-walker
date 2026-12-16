@@ -176,18 +176,25 @@ function openHomePicker() {
   dialog.innerHTML = `
     <div class="ob-tools"><b>常用出发地</b><button data-dismiss autofocus>${HOME.configured ? '取消' : '暂时跳过'}</button></div>
     <h2 id="home-title">你们平时从哪里出发？</h2>
-    <p>选家附近的街区就好，不需要门牌号。用来推荐附近路线和显示当地天气，选择保存在这台设备上。</p>
+    <p>输入新加坡六位邮编，推荐家附近的路线。无需楼层或单元号。</p>
+    <div class="home-modes">
+      <button data-mode="postal" aria-pressed="true">邮编</button>
+      <button data-mode="area" aria-pressed="false">街区 / 地铁站</button>
+    </div>
     <form class="ob-home-search">
-      <input type="search" placeholder="搜街区或地铁站，如 Punggol" aria-label="搜索出发地" autocomplete="off" maxlength="90">
-      <button type="submit">搜索</button>
+      <input type="search" autocomplete="off" required>
+      <button type="submit">查找</button>
     </form>
-    <p class="ob-home-tip">下方可直接选区。点搜索会把关键词发给 OpenStreetMap 查找更多地点。</p>
+    <p class="ob-home-tip" data-hint></p>
     <div class="ob-home-results" aria-live="polite"></div>
+    <button data-home-gps>◎ 使用当前位置</button>
+    <p class="ob-home-tip">确认后，出发地坐标和区域名保存在这台设备上。首页只显示区域名。</p>
+    <p class="ob-home-tip postal-credit">邮编来自 <a href="https://github.com/faezlatiff/SingaporePostalToLatLong" target="_blank" rel="noopener">OneMap 公开快照（2023 年 7 月）</a> · <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">开放数据许可</a></p>
     ${HOME.configured ? '<button data-remove-home>清除常用出发地</button>' : ''}`;
   document.body.appendChild(dialog);
   const input = $('input',dialog);
   const results = $('.ob-home-results',dialog);
-  const valid = () => dialog.isConnected && owner === walkOwner();
+  const valid = () => dialog.open && owner === walkOwner();
   dialog.onclose = () => dialog.remove();
   $('[data-dismiss]',dialog).onclick = () => dialog.close();
   function choose(place) {
@@ -202,6 +209,7 @@ function openHomePicker() {
       return;
     }
     dialog.close();
+    dialog.remove();
     applyHome();
     Object.assign(state, {picked:null, range:'all', nearby:false, weather:null, wxState:'loading'});
     render();
@@ -216,18 +224,85 @@ function openHomePicker() {
     $$('[data-area]',results).forEach(b => b.onclick = () => choose(list[Number(b.dataset.area)]));
   }
   let request = 0;
+  let postal = true;
+  const hint = $('[data-hint]',dialog);
+  function switchMode(next) {
+    request++;
+    postal = next;
+    $$('[data-mode]',dialog).forEach(b => b.setAttribute('aria-pressed',String((b.dataset.mode === 'postal') === postal)));
+    input.value = '';
+    input.inputMode = postal ? 'numeric' : 'search';
+    input.maxLength = 90;
+    input.placeholder = postal ? '例如 200640' : '如 Punggol 或 Orchard MRT';
+    input.setAttribute('aria-label',postal ? '新加坡六位邮编' : '街区或地铁站');
+    hint.textContent = postal ? '在本机匹配邮编，不上传邮编。' : '可直接选区。点击查找会将地名发给 OpenStreetMap。';
+    if (postal) results.replaceChildren();
+    else display(HOME_AREAS);
+    results.scrollTop = 0;
+  }
+  $$('[data-mode]',dialog).forEach(b => b.onclick = () => switchMode(b.dataset.mode === 'postal'));
+  function confirmPoint(lat,lng,detail) {
+    if (!(lat > 1.1 && lat < 1.5 && lng > 103.55 && lng < 104.15)) {
+      results.textContent = '位置超出新加坡服务范围，请改用邮编或街区。';
+      return;
+    }
+    const label = nearestArea(lat,lng);
+    results.innerHTML = `<div class="home-match"><strong>${escapeHTML(detail)}</strong>
+      <small>天气参考区域 · ${escapeHTML(label)}</small>
+      <button data-confirm-home>设为常用出发地</button></div>`;
+    $('[data-confirm-home]',results).onclick = () => choose([label, lat, lng]);
+  }
+  $('[data-home-gps]',dialog).onclick = () => {
+    const current = ++request;
+    const failure = () => {
+      if (valid() && current === request) results.textContent = '无法定位，请检查定位权限或改用邮编和街区。';
+    };
+    if (!navigator.geolocation) return failure();
+    results.textContent = '正在定位…';
+    navigator.geolocation.getCurrentPosition(({coords}) => {
+      if (!valid() || current !== request) return;
+      const accuracy = coords.accuracy ? ` · 精度约 ${Math.ceil(coords.accuracy)} 米` : '';
+      confirmPoint(coords.latitude,coords.longitude,'当前位置'+accuracy);
+    },failure,{enableHighAccuracy:true,timeout:10000,maximumAge:0});
+  };
   input.oninput = () => {
     request++;
-    display(HOME_AREAS.filter(([name]) => name.toLowerCase().includes(input.value.trim().toLowerCase())));
+    if (postal) results.replaceChildren();
+    else display(HOME_AREAS.filter(([name]) => name.toLowerCase().includes(input.value.trim().toLowerCase())));
     results.scrollTop = 0;
   };
   $('form',dialog).onsubmit = async e => {
     e.preventDefault();
-    const query = input.value.trim();
+    const query = input.value.trim().normalize('NFKC');
+    const current = ++request;
+    if (postal) {
+      if (!/^\d{6}$/.test(query)) {
+        results.textContent = '请输入完整的六位数字，包括开头的 0。';
+        return;
+      }
+      results.textContent = '正在匹配邮编…';
+      try {
+        const point = await lookupPostal(query);
+        if (!valid() || current !== request) return;
+        if (!point) {
+          results.textContent = '没有收录这个邮编。请核对数字，或改用当前位置、街区。';
+          return;
+        }
+        confirmPoint(point.lat,point.lng,point.road || '新加坡 ' + query);
+      } catch {
+        if (valid() && current === request) results.textContent = '邮编表加载失败，请重试或选择街区。';
+      }
+      return;
+    }
+    if (/\d{6}/.test(query) || /^[\d\s-]+$/.test(query)) {
+      switchMode(true);
+      input.value = query;
+      results.textContent = '请在邮编栏输入六位数字，再点查找。';
+      return;
+    }
     if (query.length < 2) return input.oninput();
     const exact = HOME_AREAS.filter(([name]) => name.toLowerCase() === query.toLowerCase());
     if (exact.length) return display(exact);
-    const current = ++request;
     results.textContent = '正在查找…';
     try {
       const res = await fetch('https://nominatim.openstreetmap.org/search?format=json&countrycodes=sg&limit=6&q=' + encodeURIComponent(query));
@@ -239,7 +314,7 @@ function openHomePicker() {
       if (valid() && current === request) results.textContent = '搜索暂时不可用，清空输入即可从街区列表选择。';
     }
   };
-  display(HOME_AREAS);
+  switchMode(true);
   dialog.showModal();
 }
 

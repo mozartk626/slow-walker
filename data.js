@@ -463,3 +463,25 @@ const PET_PARKS = [
   ["Woodlands Waterfront Park", 1.452699999, 103.780115, "/visit/parks/park-detail/woodlands-waterfront-park"],
   ["Yishun Park", 1.424376, 103.8426099999, "/visit/parks/park-detail/yishun-park"],
 ].map(([name, lat, lng, path]) => ({name, lat, lng, url: "https://www.nparks.gov.sg" + path}));
+
+// Keep the query off the network. Load the same file for every code, only on demand.
+let postalIndex;
+async function lookupPostal(code) {
+  if (!/^\d{6}$/.test(code)) return null;
+  if (!postalIndex) {
+    postalIndex = fetch('sg-postal.json').then(async response => {
+      if (!response.ok) throw new Error('Postal index unavailable');
+      const index = await response.json();
+      if (!index.codes || !Array.isArray(index.streets)) throw new Error('Invalid postal index');
+      return index;
+    }).catch(error => { postalIndex = null; throw error; });
+  }
+  const {codes,streets} = await postalIndex;
+  const row = codes[code];
+  return row ? {lat:1 + row[0]/1e5, lng:103 + row[1]/1e5, road:streets[row[2]]} : null;
+}
+
+function nearestArea(lat,lng) {
+  const distance = a => Math.hypot(a[1]-lat,a[2]-lng);
+  return HOME_AREAS.reduce((best,a) => distance(a) < distance(best) ? a : best)[0];
+}

@@ -1903,3 +1903,20 @@ body:has(dialog[open]) { overflow: hidden; }
 .park-map { flex:none; background:var(--surface); border-radius:16px; padding:10px; font-size:13px; text-decoration:none; }
 .park-ideas summary { font-size:13px; cursor:pointer; padding-top:8px; }
 .routes > .more-toggle { color:var(--forest); font-size:15px; min-height:50px; }
+
+#home-picker .home-modes { display:flex; padding:4px; background:#edece4; border-radius:15px; margin-top:16px; }
+#home-picker .home-modes button, #home-picker [data-home-gps], .home-match button {
+  font:600 14px var(--font); color:var(--forest); background:none; border:none;
+  border-radius:12px; min-height:44px; cursor:pointer;
+}
+#home-picker .home-modes button { flex:1; }
+#home-picker .home-modes [aria-pressed=true] { background:var(--surface); box-shadow:0 1px 4px #1e51321a; }
+#home-picker [data-home-gps] { display:block; width:100%; margin:16px 0 10px; border:1px solid var(--line); }
+#home-picker .ob-home-tip { font-size:12px; }
+#home-picker .postal-credit { margin:12px 0 0; padding-top:11px; border-top:1px solid var(--line); font-size:11px; }
+.postal-credit a { color:inherit; }
+#home-picker .ob-home-results { color:var(--brick); font-size:13px; line-height:1.5; }
+.home-match { background:#e8f1e6; border-radius:16px; padding:14px; display:grid; gap:5px; color:var(--forest); }
+.home-match strong { font-size:16px; }
+.home-match small { font-size:13px; }
+.home-match button { background:var(--forest); color:white; margin-top:8px; }

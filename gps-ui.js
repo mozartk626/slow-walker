@@ -149,11 +149,11 @@ async function gpsSetupMap() {
   const first = GPS.points[0];
   const center = first
     ? { lat: first.lat, lng: first.lng }
-    : { lat: HOME.lat, lng: HOME.lng };
+    : { lat: EXAMPLE_HOME.lat, lng: EXAMPLE_HOME.lng };
 
   gmap = new google.maps.Map(box, {
     center,
-    zoom: 17,
+    zoom: first ? 17 : 11,
     disableDefaultUI: true,
     zoomControl: false,
     gestureHandling: 'greedy',
@@ -289,6 +289,7 @@ function gpsOnUpdate() {
     if (path.length) {
       const last = path[path.length - 1];
       if (gmapDot) gmapDot.setPosition(last);
+      if (gmap.getZoom() === 11) gmap.setZoom(17);
       gmap.panTo(last);
     }
   } else {
