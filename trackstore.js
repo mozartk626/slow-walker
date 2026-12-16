@@ -73,6 +73,7 @@ const TrackStore = (() => {
       mood: rec.mood || null,
       weather: rec.weather || null,
       points: (rec.points || []).map(p => ({ lat: p.lat, lng: p.lng, at: p.at, speed: p.speed ?? null, accuracy: p.accuracy ?? null, segmentStart: !!p.segmentStart })),
+      autoQueued: !!rec.autoQueued,
       syncedTrackId: rec.syncedTrackId || null,
       savedAt: Date.now()
     };
@@ -142,7 +143,7 @@ const TrackStore = (() => {
         uid: t.id,
         source: 'local',
         syncedTrackId: t.syncedTrackId, photos: t.photos,
-        synced: !!t.syncedTrackId,
+        synced: !!t.syncedTrackId, autoQueued: !!t.autoQueued,
         points: t.points
       }));
     } catch (e) {
@@ -175,62 +176,92 @@ const TrackStore = (() => {
   }
 
   /* ---------- 同步本地到云端 ---------- */
-  async function syncToCloud(onlyId = null) {
+  // Serialize uploads and deletes, including multiple tabs when Web Locks is available.
+  let queue = Promise.resolve();
+  function exclusive(work) {
     const owner = walkOwner();
-    if (typeof account === 'undefined' || !account.sb || !account.user) {
-      throw new Error('先登录才能同步到云端。');
-    }
-    const rows = await listLocal();
-    const pending = rows.filter(r => !r.syncedTrackId && (!onlyId || r.id === onlyId));
+    const run = () => {
+      if (owner !== walkOwner()) throw new Error('账号已切换');
+      return work();
+    };
+    const job = queue.then(() => navigator.locks
+      ? navigator.locks.request('slow-walker-tracks-'+owner,run) : run());
+    queue = job.catch(()=>{});
+    return job;
+  }
+
+  function syncToCloud(onlyId = null, automatic = false) {
+    return exclusive(() => upload(onlyId,automatic));
+  }
+
+  async function upload(onlyId,automatic) {
+    const owner = walkOwner();
+    const sb = account.sb;
+    if (!sb || !account.user) throw new Error('先登录才能同步到云端。');
+    const pending = (await listLocal()).filter(r => !r.syncedTrackId && r.ended_at &&
+      (!onlyId || r.id === onlyId) && (!automatic || r.autoQueued));
     let done = 0, failed = 0;
-
     for (const r of pending) {
-      if (owner !== walkOwner()) break;
-      let inserted;
+      const allowed = () => owner === walkOwner() && (!automatic || autoSyncEnabled());
+      if (!allowed()) break;
       try {
-        const { data, error } = await account.sb.from('tracks').insert({
-          user_id: owner,
-          route_id: r.route_id,
-          started_at: r.started_at,
-          ended_at: r.ended_at,
-          minutes: r.minutes,
-          distance_m: r.distance_m,
-          point_count: r.point_count,
-          mood: r.mood,
-          weather: r.weather,
-          note: r.note
-        }).select().single();
-        if (error) throw error;
-
-        const tid = inserted = data.id;
-        const pts = r.points || [];
-        // Leave one unused sequence number at each pause, without a schema migration.
-        let seq = -1;
-        // 分批写点，避免单次请求过大
-        for (let i = 0; i < pts.length; i += 200) {
-          const chunk = pts.slice(i, i + 200).map(p => ({
-            track_id: tid,
-            user_id: owner,
-            seq: (seq += p.segmentStart && seq >= 0 ? 2 : 1),
-            accuracy_m: p.accuracy ?? null,
-            speed_mps: p.speed ?? null,
-            lat: p.lat,
-            lng: p.lng,
-            at: p.at
-          }));
-          const { error: pe } = await account.sb.from('track_points').insert(chunk);
-          if (pe) throw pe;
+        // A request can reach the database even if its response never reaches the phone.
+        const {data:prior,error:lookupError} = await sb.from('tracks')
+          .select('id,ended_at,point_count').eq('user_id',owner).eq('started_at',r.started_at);
+        if (lookupError) throw lookupError;
+        if (!allowed()) break;
+        const match = prior.find(t => t.point_count === r.point_count &&
+          Date.parse(t.ended_at) === Date.parse(r.ended_at));
+        if (match) {
+          await markSynced(r.id,match.id);
+          done++;
+          continue;
         }
-
-        await markSynced(r.id, tid);
+        // Incomplete tracks stay out of the journal until every batch has arrived.
+        const staged = prior.find(t => !t.ended_at && t.point_count === r.point_count);
+        let tid = staged?.id, cursor = -1;
+        if (staged) {
+          const {data,error} = await sb.from('track_points').select('seq')
+            .eq('user_id',owner).eq('track_id',tid).order('seq',{ascending:false}).limit(1);
+          if (error) throw error;
+          cursor = data[0]?.seq ?? -1;
+        } else {
+          const {data,error} = await sb.from('tracks').insert({
+            user_id:owner,route_id:r.route_id,started_at:r.started_at,ended_at:null,
+            minutes:r.minutes,distance_m:r.distance_m,point_count:r.point_count,
+            mood:r.mood,weather:r.weather,note:r.note,shared:false
+          }).select('id').single();
+          if (error) throw error;
+          tid = data.id;
+        }
+        if (!allowed()) throw new Error('同步暂停');
+        if (r.stagedId !== tid) {
+          r.stagedId = tid;
+          await tx('readwrite', s => s.put(r));
+        }
+        let seq = -1;
+        for (let i=0; i<r.points.length; i+=200) {
+          if (!allowed()) throw new Error('同步暂停');
+          const chunk = r.points.slice(i,i+200).map(p => ({
+            track_id:tid,user_id:owner,seq:(seq += p.segmentStart && seq>=0 ? 2 : 1),
+            accuracy_m:p.accuracy ?? null,speed_mps:p.speed ?? null,lat:p.lat,lng:p.lng,at:p.at
+          })).filter(p => p.seq>cursor);
+          if (!chunk.length) continue;
+          const {error} = await sb.from('track_points').insert(chunk);
+          if (error) throw error;
+        }
+        if (!allowed()) throw new Error('同步暂停');
+        const {error} = await sb.from('tracks').update({ended_at:r.ended_at})
+          .eq('user_id',owner).eq('id',tid).select('id').single();
+        if (error) throw error;
+        if (owner !== walkOwner()) break;
+        await markSynced(r.id,tid);
         done++;
-      } catch (e) {
-        if (inserted) await account.sb.from('tracks').delete().eq('id', inserted).eq('user_id', owner).then(()=>{},()=>{});
-        console.warn('sync one', e && e.message);
+      } catch {
         failed++;
       }
     }
-    return { done, failed, total: pending.length };
+    return {done,failed,total:pending.length};
   }
 
   async function pendingCount() {
@@ -242,14 +273,22 @@ const TrackStore = (() => {
 
   return {
     saveLocal, markSynced, getLocal, listLocal, deleteLocal,
-    listAll, pointsOf, syncToCloud, pendingCount
+    listAll, pointsOf, syncToCloud, pendingCount, exclusive
   };
 })();
 
 /* 删除一条轨迹 —— 云端和本地都清干净
    rec 可以来自列表（uid + source），也可以来自刚走完的回顾页（localId / id）。
    云端删成功后返回 { removedFromCloud: true }，调用方可以据此判断。 */
-async function deleteTrack(rec) {
+function deleteTrack(rec) {
+  return TrackStore.exclusive(async () => {
+    const row = rec?.localId && await TrackStore.getLocal(rec.localId);
+    const cloudId = row?.syncedTrackId || row?.stagedId;
+    return removeTrack(cloudId ? {...rec,id:cloudId,source:'cloud'} : rec);
+  });
+}
+
+async function removeTrack(rec) {
   if (!rec) return { removedFromCloud: false };
 
   // 1) 本地：按 localId 删；列表里的本机记录 uid 就是本地主键
@@ -266,26 +305,17 @@ async function deleteTrack(rec) {
       });
     } catch {}
   }
-  for (const k of localKeys) {
-    await TrackStore.deleteLocal(k).catch(() => {});
-  }
-
-  // 2) 云端：先删逐点（防止 RLS 没给 cascade 权限时残留），再删 tracks
-  const cloudId = (rec.source === 'cloud') ? rec.id
-    : (rec.id != null && !String(rec.id).startsWith('local-') ? rec.id : null);
-
-  if (cloudId != null && account.sb && account.user) {
-    const { error: pe } = await account.sb.from('track_points').delete()
-      .eq('track_id', cloudId).eq('user_id', account.user.id);
-    if (pe) console.warn('deleteTrack points', pe.message);
-
-    const { error } = await account.sb.from('tracks').delete()
-      .eq('id', cloudId).eq('user_id', account.user.id);
+  const cloudId = rec.source === 'cloud' ? rec.id
+    : rec.id != null && !String(rec.id).startsWith('local-') ? rec.id : null;
+  // Keep the local copy on network failure. track_points cascades with the track.
+  if (cloudId != null) {
+    if (!account.sb || !account.user) throw new Error('请登录后再删除云端轨迹。');
+    const {error} = await account.sb.from('tracks').delete()
+      .eq('id',cloudId).eq('user_id',account.user.id);
     if (error) throw error;
-    return { removedFromCloud: true };
   }
-
-  return { removedFromCloud: false };
+  for (const k of localKeys) await TrackStore.deleteLocal(k);
+  return {removedFromCloud:cloudId != null};
 }
 
 /* 删除一条 walks 记录（出门记录卡片） */

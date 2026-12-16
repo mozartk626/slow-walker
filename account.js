@@ -48,6 +48,7 @@ async function switchWalkOwner() {
   await Promise.allSettled([loadWalks(), loadProfile(), Routes.refresh(), loadTrackList(), pullVisited()]);
   if (owner === walkOwner()) {
     render();
+    retryTracks();
     if (account.user && !journal.profile?.dog_name && !localDogName()) startOnboarding();
   }
 }
@@ -566,7 +567,7 @@ function authProfileHTML() {
       <div class="timeline">
         <div class="tl-item">
           <p class="tl-name">已走过 ${state.visited.size} 条路线</p>
-          <p class="tl-note">在「我们」单独同步 GPS 轨迹和日记，散步照片仅保存在本机。</p>
+          <p class="tl-note">可在「我们」开启自动同步 GPS 轨迹和日记，散步照片仅保存在本机。</p>
         </div>
       </div>
     </div>

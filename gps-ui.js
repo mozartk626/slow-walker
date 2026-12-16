@@ -440,6 +440,7 @@ function gpsConfirmStop() {
     ${hadPoints ? `<p class="gps-summary">${Math.round(GPS.distanceM)} 米 · ${gpsElapsedText()}</p>
       <textarea id="gps-title" class="note-input" maxlength="280" placeholder="写一句散步日记（选填）">${escapeHTML(GPS.title || '')}</textarea>`
       : '<p>可以等定位成功，或退出这次记录。</p>'}
+    ${hadPoints ? autoSyncControl(true) : ''}
     <div class="gps-confirm-actions">
       <button class="btn ghost" data-gps-cancel>返回</button>
       <button class="btn primary" data-gps-done>${hadPoints ? '结束并保存' : '退出记录'}</button>
@@ -465,13 +466,18 @@ function gpsConfirmStop() {
     if ($('[data-gps-photo]').disabled) { alert('正在处理照片，请稍等。'); return; }
     $$('button', overlay).forEach(b => b.disabled = true);
     try {
-      const rec = await gpsStop($('#gps-title', overlay).value.trim());
+      const auto = $('[data-auto-tracks]',overlay);
+      if (GPS.owner !== walkOwner()) throw new Error('账号已切换，请回到原账号保存。');
+      if (auto && !setAutoSync(auto.checked)) throw new Error('无法保存同步设置，请检查浏览器存储权限。');
+      const rec = await gpsStop($('#gps-title', overlay).value.trim(),autoSyncEnabled());
       gpsStopTimer();
       gmap = null; gmapPath = null; gmapDot = null; gmapMarks = [];
       closeSheet();
+      retryTracks();
+      const summary = openTrackSummary(rec);
       await loadTrackList();
       render();
-      await openTrackSummary(rec);
+      await summary;
     } catch (e) {
       $$('button', overlay).forEach(b => b.disabled = false);
       alert('请检查设备存储空间后重试。' + e.message);
@@ -513,9 +519,11 @@ async function openTrackSummary(res) {
     return `${mo} 月 ${day} 日 · ${hh}:${mm}`;
   })();
 
-  const unsyncedNote = (rec.source === 'local' && !rec.synced)
-    ? `<div class="note-box info" style="margin-top:12px">${icon('info')}<span>这趟散步保存在本机。${account.user ? '可在「我们」里同步轨迹，照片仅存本机。' : '访客记录不会自动上传。'}</span></div>`
-    : '';
+  const intervals = pts.slice(1).map((p,i) => (Date.parse(p.at)-Date.parse(pts[i].at))/1000)
+    .filter(seconds => Number.isFinite(seconds) && seconds >= 0);
+  const longest = intervals.reduce((a,b)=>Math.max(a,b),0);
+  const gapText = longest >= 60 ? Math.floor(longest/60)+' 分 '+Math.floor(longest%60)+' 秒' : Math.round(longest)+' 秒';
+  const status = `<p class="gps-tip" data-walk-status="${escapeHTML(rec.localId || '')}" aria-live="polite">${trackStatus(rec)}</p>`;
 
   // 走够一段距离才配叫「一条路线」：太短的（在楼下转了一圈）不提供这个按钮
   const canSaveRoute = distanceM >= 300 && pts.length >= 2
@@ -553,7 +561,10 @@ async function openTrackSummary(res) {
         <p class="gps-tip">${analysis.turns.length ? '↶ 可能的折返点 · ' : ''}${analysis.breaks.length ? '暂停或信号中断处已断开。' : ''}速度为 GPS 估算，重叠路段可拖动分开看。</p>` : ''}
     </div>
 
-    ${unsyncedNote}
+    <div class="section track-info">
+      ${status}
+      <p class="gps-tip">${pts.length} 个定位点${intervals.length ? ' · 最长间隔 '+gapText+'（含暂停）' : ''}</p>
+    </div>
 
     <div class="section">
       ${canSaveRoute ? `<button class="btn ghost full save-route-btn" data-save-route>${icon('route')}存成一条路线</button>` : ''}

@@ -259,6 +259,71 @@ const path = require('node:path');
     await snap('turn');
     await page.locator('[data-replay]').fill('9');
     assert.equal(await page.locator('#track-map svg text').count(),0);
+    await click('.sheet-head [data-close]');
+    // Simulate a signed-in phone losing its connection after the first 200 points.
+    await page.evaluate(async () => {
+      account.user = {id:'test-automatic',email:'walker@example.com'};
+      account.status='signed-in';
+      store.set('onboard',true);
+      await switchWalkOwner();
+      state.tab = 'profile';
+      render();
+    });
+    assert.equal(await page.isChecked('[data-auto-tracks]'),false);
+    await click('[data-auto-tracks]');
+    await snap('autosync');
+    await click('[data-tab=today]');
+    await page.evaluate(()=>{ window.allow=true; window.position=null; });
+    await click('[data-start-gps]');
+    await page.waitForFunction(()=>!!window.position);
+    await page.evaluate(()=>{
+      for(let i=0;i<240;i++) position({coords:{latitude:1.3+i*.00002,longitude:103.8,accuracy:4,speed:1.1},timestamp:Date.now()-480000+i*2000});
+    });
+    await click('[data-gps-stop]');
+    assert.equal(await page.isChecked('.gps-confirm [data-auto-tracks]'),true);
+    await snap('save-auto');
+    await click('[data-gps-done]');
+    await page.waitForSelector('[data-walk-status]');
+    assert.match(await page.innerText('[data-walk-status]'),/等待自动同步/);
+    const checks = await page.evaluate(async () => {
+      const tracks=[], points=[];
+      let fail = true;
+      account.sb = {from(table) {
+        const rows = table==='tracks' ? tracks : points;
+        const conditions=[];
+        let update, insert;
+        const query = {
+          select(){return this},eq(k,v){conditions.push(r=>r[k]===v);return this},
+          not(k){conditions.push(r=>r[k]!=null);return this},
+          order(){return this},limit(){return this},single(){this.one=true;return this},
+          insert(v){insert=v;return this},update(v){update=v;return this},
+          then(resolve) {
+            if (insert && table==='track_points' && points.length && fail) {
+              fail=false;return resolve({error:new Error('offline')});
+            }
+            if (insert) rows.push(...(Array.isArray(insert)?insert:[{id:tracks.length+1,...insert}]));
+            const data=rows.filter(r=>conditions.every(f=>f(r))).reverse();
+            if (update) data.forEach(r=>Object.assign(r,update));
+            resolve({data:this.one?data[0]:data});
+          }
+        };
+        return query;
+      }};
+      const at = new Date().toISOString();
+      await TrackStore.saveLocal({id:'old',started_at:at,ended_at:at,points:[]});
+      const row = (await TrackStore.listLocal()).find(r=>r.autoQueued);
+      await retryTracks();
+      const partial=[points.length,tracks[0].ended_at,!!(await TrackStore.getLocal(row.id)).syncedTrackId];
+      await Promise.all([retryTracks(),retryTracks()]);
+      const result=[partial,tracks.length,points.length,new Set(points.map(p=>p.seq)).size,
+        tracks[0].shared,('photos' in tracks[0]),(await TrackStore.getLocal(row.id)).syncedTrackId,
+        (await TrackStore.getLocal('old')).syncedTrackId];
+      account.sb=null;
+      account.user=null;
+      await switchWalkOwner();
+      return result;
+    });
+    assert.deepEqual(checks,[[200,null,false],1,240,240,false,false,1,null]);
     assert.deepEqual(errors,[]);
     console.log('PASS onboarding, explore, GPS, recovery, photos, diary, account isolation');
   } finally { await browser.close(); }

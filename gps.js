@@ -295,13 +295,13 @@ function gpsOnPoint(pos) {
   gpsOnUpdate();
 }
 
-async function gpsStop(title) {
+async function gpsStop(title, autoQueued = false) {
   if (!GPS.active || !GPS.points.length) throw new Error('还没有位置，无法保存轨迹。');
   pauseWalk();
   const rec = gpsSnapshot();
   const localId = 'local-' + (crypto.randomUUID?.() || (GPS.startedAt + '-' + Math.random().toString(36).slice(2)));
   const row = await TrackStore.saveLocal({
-    ...rec, id: localId, draft: false, note: title || null,
+    ...rec, id: localId, draft: false, autoQueued, note: title || null,
     ended_at: new Date().toISOString(), minutes: Math.max(1, Math.round(rec.elapsed / 60000)),
     distance_m: Math.round(rec.distance_m)
   });

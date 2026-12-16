@@ -1929,3 +1929,10 @@ body:has(dialog[open]) { overflow: hidden; }
 .walk-replay { color:var(--forest); font-weight:600; font-size:13px; }
 .walk-replay input { width:100%; height:32px; margin:0; accent-color:var(--forest); cursor:pointer; }
 @media(max-width:360px) { .walk-bands { font-size:11px; gap:3px; } }
+
+.auto-tracks { display:flex; align-items:flex-start; gap:12px; margin:16px 20px; padding:14px; border:1px solid var(--line); background:var(--surface); border-radius:16px; font-size:14px; cursor:pointer; }
+.auto-tracks input { flex:none; width:20px; height:20px; margin:1px 0; accent-color:var(--forest); }
+.auto-tracks small { display:block; margin-top:4px; font-size:12px; line-height:1.5; color:var(--ink-2); }
+.gps-confirm-card .auto-tracks { margin:12px 0; }
+.gps-confirm-card { max-height:90dvh; overflow-y:auto; }
+.track-info .gps-tip { margin:4px 0; }

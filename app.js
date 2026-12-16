@@ -57,21 +57,74 @@ const state = {
 /* 轨迹列表（云端 + 本机合并），由 loadTrackList() 填充 */
 let trackList = [];
 let localPendingCount = 0;
+function autoSyncEnabled() {
+  return !!account.user && store.get('autoTracks',false) === true;
+}
 
+function autoSyncControl(saving = false) {
+  if (!account.user) return '';
+  return `<label class="auto-tracks"><input type="checkbox" data-auto-tracks ${autoSyncEnabled()?'checked':''}>
+    <span><b>${saving?'从这次起自动同步':'自动同步新散步'}</b>
+    <small>本设备保存后，GPS 轨迹、时间和日记会同步到当前账号的私人云端。照片留在本机。</small></span></label>`;
+}
+
+let retryTimer;
+function setAutoSync(enabled) {
+  store.set('autoTracks',enabled);
+  if (!enabled) clearTimeout(retryTimer);
+  return autoSyncEnabled() === enabled;
+}
+
+function trackStatus(row) {
+  if (row.source === 'cloud' || row.synced || row.syncedTrackId) return '已同步';
+  if (row.autoQueued && autoSyncEnabled()) return '已存本机 · 等待自动同步';
+  return '仅本机';
+}
+
+async function retryTracks() {
+  if (!autoSyncEnabled() || !account.sb || navigator.onLine === false) return;
+  const owner = walkOwner();
+  clearTimeout(retryTimer);
+  let result;
+  try {
+    result = await TrackStore.syncToCloud(null,true);
+    if (owner !== walkOwner() || !result.total) return;
+    await loadTrackList();
+    if (owner !== walkOwner()) return;
+    const status = document.querySelector('[data-walk-status]');
+    if (status) {
+      const row = await TrackStore.getLocal(status.dataset.walkStatus);
+      if (row && status.isConnected) status.textContent = trackStatus(row);
+    }
+    if (state.tab === 'profile' && !$('#settings')?.open) render();
+  } catch { result = {failed:1}; }
+  if (owner === walkOwner() && autoSyncEnabled() && result.failed) {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(retryTracks,60000);
+  }
+}
+window.addEventListener('online',retryTracks);
+document.addEventListener('visibilitychange',() => {
+  if (document.visibilityState === 'visible') retryTracks();
+});
+
+
+
+let trackRequest = 0;
 async function loadTrackList() {
+  const request = ++trackRequest;
   if (typeof TrackStore === 'undefined') { trackList = []; return; }
   try {
     const owner = walkOwner();
     const rows = await TrackStore.listAll();
-    if (owner !== walkOwner()) return;
+    if (owner !== walkOwner() || request !== trackRequest) return;
     trackList = rows;
   } catch (e) {
+    if (request !== trackRequest) return;
     console.warn('loadTrackList', e && e.message);
     trackList = [];
   }
-  try {
-    localPendingCount = await TrackStore.pendingCount();
-  } catch { localPendingCount = 0; }
+  localPendingCount = trackList.filter(t => t.source === 'local' && !t.synced).length;
 }
 
 /* ---------------- weather ---------------- */
@@ -618,6 +671,7 @@ function renderJournal() {
     <p>沿途拍张照，回来写一句日记。</p>
     <button class="ob-cta" data-start-gps>记录第一次散步</button>
     </section>` : ''}
+    ${autoSyncControl()}
     ${trackList.length ? trackListHTML() : ''}
     ${journal.walks.some(w => !w.track_id) ? walkLogHTML() : ''}
     ${state.visited.size ? `<details class="walk-history"><summary>走过的路线 · ${state.visited.size}</summary>
@@ -657,7 +711,7 @@ function trackListHTML() {
       <article class="track-card" data-track-uid="${escapeHTML(t.uid)}" tabindex="0" role="button">
         <div class="track-thumb">${t.photos?.length ? '<img data-thumb alt="散步照片">' : icon('route')}</div>
         <div class="track-meta">
-          <p class="track-date">${dateLabel} <span>${timeLabel}</span></p>
+          <p class="track-date">${dateLabel} <span>${timeLabel}</span> · ${trackStatus(t)}</p>
           <p class="track-stats">${dist} · ${t.minutes || 0} 分钟${t.note ? ' · ' + escapeHTML(t.note) : ''}</p>
         </div>
 
@@ -1098,6 +1152,16 @@ function render() {
   });
 
   // 把本机轨迹同步到云端
+  const auto = $('[data-auto-tracks]', main);
+  if (auto) auto.onchange = () => {
+    if (!setAutoSync(auto.checked)) {
+      auto.checked = autoSyncEnabled();
+      alert('浏览器无法保存自动同步设置。');
+      return;
+    }
+    if (auto.checked) retryTracks();
+    render();
+  };
   const syncBtn = $('[data-sync-tracks]');
   if (syncBtn) syncBtn.onclick = async () => {
     if (!confirm('将本账号未同步的 GPS 坐标、时间和日记上传到私人云端？照片仍保留在本机。')) return;
