@@ -3,6 +3,19 @@ import Foundation
 @main
 struct WalkLogTests {
     static func main() throws {
+        var motion = WalkMotion()
+        precondition(motion.speed(at: 0) == nil)
+        motion.sample(at: 0, steps: 0, metres: 0, pace: nil, cadence: nil)
+        motion.sample(at: 5, steps: 8, metres: 6, pace: nil, cadence: 1.6)
+        precondition(motion.speed(at: 5) == 1.2 && motion.speed(at: 10) == nil)
+        motion.sample(at: 11, steps: 16, metres: 13, pace: 0.8, cadence: 1.6)
+        precondition(motion.speed(at: 12) == 1.25)
+        motion.activity(at: 12, stationary: true)
+        precondition(motion.speed(at: 14) == 0)
+        motion.sample(at: 15, steps: 18, metres: 14, pace: 1, cadence: 1.5)
+        precondition(motion.speed(at: 15) == 1)
+        precondition(motion.speed(at: 20) == nil)
+
         let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: path) }
         try Data().write(to: path)

@@ -15,7 +15,7 @@ function picker(home = false) {
   const state = { filters: new Set(), visited: new Set() };
   const logic = source.slice(source.indexOf('function pawRisk'), source.indexOf('/* ---------------- views'));
   const today = source.slice(source.indexOf('function todayPool'), source.indexOf('function renderToday'));
-  const api = vm.runInNewContext(logic + today + '\n({ filteredRoutes, recommendationPool, todayPool, pawRisk, scoreRoute })', { state, ROUTES: routes, HOME: { configured:home }, routeHomeKm: r => r.km ?? null });
+  const api = vm.runInNewContext(logic + today + '\n({ filteredRoutes, recommendationPool, todayPool, pawRisk, scoreRoute })', { state, ROUTES: routes, HOME: { configured:home }, HERE:{}, routeOrigin:()=>home || null, routeWeather:()=>state.weather, routeHomeKm: r => r.km ?? null });
   return { state, routes, ...api };
 }
 

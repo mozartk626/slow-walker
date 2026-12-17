@@ -263,17 +263,18 @@ const Routes = (() => {
   return { refresh, saveFromTrack, removeRoute, fromRow, localMine, trimPathEnds };
 })();
 
-/* ---------------- 离家距离 ---------------- */
+/* ---------------- 推荐中心到起点的距离 ---------------- */
 // Use the first waypoint or the first recorded GPS point.
 function routeHomeKm(r) {
+  const origin = routeOrigin();
   const p = routeStart(r);
-  return HOME.configured && Number.isFinite(p?.lat) && Number.isFinite(p?.lng)
-    ? haversineM(HOME, p) / 1000 : null;
+  return origin && Number.isFinite(p?.lat) && Number.isFinite(p?.lng)
+    ? haversineM(origin, p) / 1000 : null;
 }
 
 function homeDistText(r) {
-  if (!HOME.configured) return null;
+  if (!routeOrigin()) return null;
   const km = routeHomeKm(r);
   if (km == null) return null;
-  return `距出发地约 ${km.toFixed(1)} km`;
+  return `距${routeOrigin() === HERE ? "当前位置" : "出发地"}约 ${km.toFixed(1)} km`;
 }

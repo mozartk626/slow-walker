@@ -35,60 +35,45 @@ function shortLabel(label) {
 }
 
 /* ---------------- 当前实际位置（和「家」分开） ---------------- */
-// 家 = 用户确认过的固定位置，用来算路线和天气。
-// 当前位置 = 这一次打开 App 时手机在哪，用来提醒「你离家多远了」。
-const HERE = { lat: null, lng: null, label: null, accuracy: null, at: null, state: 'idle', error: null };
-
-function hereDistanceM() {
-  if (HERE.lat == null || HOME.lat == null) return null;
-  const R = 6371000;
-  const toRad = d => d * Math.PI / 180;
-  const dLat = toRad(HERE.lat - HOME.lat);
-  const dLng = toRad(HERE.lng - HOME.lng);
-  const h = Math.sin(dLat / 2) ** 2 +
-            Math.cos(toRad(HOME.lat)) * Math.cos(toRad(HERE.lat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
+// A one-shot fix stays in memory and never replaces the saved address.
+const HERE = {state:'idle'};
+function weatherOrigin() {
+  return HERE.state === 'ok' ? HERE : HOME.configured ? HOME : null;
 }
-
-// Sort locally without sending precise coordinates to a geocoder.
-function locateHere(onUpdate) {
-  const owner = walkOwner();
-  if (!navigator.geolocation) { HERE.state = 'unsupported'; onUpdate && onUpdate(); return; }
-  HERE.state = 'locating';
-  onUpdate && onUpdate();
-
-  navigator.geolocation.getCurrentPosition(
-    pos => {
-      if (owner !== walkOwner()) return;
-      const c = pos.coords;
-      HERE.lat = c.latitude;
-      HERE.lng = c.longitude;
-      HERE.accuracy = c.accuracy || null;
-      HERE.at = Date.now();
-      HERE.state = 'ok';
-      HERE.error = null;
-      onUpdate && onUpdate();          // 先出距离，地名慢一步再补
-    },
-    err => {
-      if (owner !== walkOwner()) return;
-      HERE.state = 'denied';
-      HERE.error = err && err.code === 1 ? '定位权限没开' : '暂时拿不到位置';
-      onUpdate && onUpdate();
-    },
-    { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
-  );
+function routeOrigin() {
+  return state.homeMode && HOME.configured ? HOME : weatherOrigin();
 }
-
-/* 「你现在离家 3.2 公里」这类文案 */
-function hereText() {
-  const d = hereDistanceM();
-  if (d == null) return '';
-  if (d < 120) return '就在家附近';
-  if (d < 1000) return `离家 ${Math.round(d / 10) * 10} 米`;
-  return `离家 ${(d / 1000).toFixed(1)} 公里`;
+function originLabel() {
+  return routeOrigin() === HERE ? '当前位置' : HOME.configured ? shortLabel(HOME.label) : '全岛';
 }
-
-
+async function positionOnce(prompt) {
+  const native = window.Capacitor?.Plugins?.WalkLocation;
+  if (native?.nearbyFix) return native.nearbyFix({prompt});
+  if (!navigator.geolocation) return {state:'unsupported'};
+  if (!prompt) {
+    // A page load must never trigger a new browser permission dialog.
+    let permission;
+    try { permission = await navigator.permissions?.query({name:'geolocation'}); } catch {}
+    if (permission?.state !== 'granted') return {state:permission?.state === 'denied' ? 'denied' : 'idle'};
+  }
+  return new Promise(resolve=>navigator.geolocation.getCurrentPosition(
+    ({coords,timestamp})=>resolve({lat:coords.latitude,lng:coords.longitude,accuracy:coords.accuracy,at:timestamp}),
+    e=>resolve({state:e.code===1 ? 'denied' : 'unavailable'}),
+    {enableHighAccuracy:false,timeout:8000,maximumAge:prompt ? 0 : 60000}
+  ));
+}
+function usableFix(fix) {
+  if (fix.state) return {state:fix.state};
+  const {lat,lng,accuracy,at} = fix;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || accuracy > 1500 ||
+      (at && Date.now()-at > 120000)) return {state:'unavailable'};
+  // Only use Singapore feeds within the supported area.
+  if (lat<1.15 || lat>1.49 || lng<103.59 || lng>104.11) return {state:'outside'};
+  return {state:'ok',lat,lng,accuracy,at,label:'当前位置'};
+}
+function setHere(fix) {
+  Object.assign(HERE,{lat:null,lng:null,accuracy:null,at:null,label:null},fix);
+}
 
 // mood = the thought you have before you leave. This is the primary filter.
 const MOODS = [

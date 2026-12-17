@@ -146,7 +146,9 @@ async function reviewTrack(box, pts, analysis) {
     const date = new Date(pts[i].at);
     const clock = Number.isFinite(date.getTime()) ? date.toLocaleTimeString('en-GB',{hour12:false}) : '第 '+(i+1)+' 点';
     const speed = analysis.speeds[i];
-    const text = clock + ' · ' + (speed == null ? '速度未知' : speed.toFixed(1)+' km/h');
+    const text = clock + ' · ' + (analysis.pauses?.has(i) ?
+      (analysis.inferred.has(i) ? '可能暂停后继续' : '暂停后继续') :
+      speed == null ? '速度未知' : speed.toFixed(1)+' km/h');
     label.textContent = text;
     slider.setAttribute('aria-valuetext',text);
   };
@@ -198,7 +200,7 @@ async function openGpsRecord(routeId = null) {
         </div>
       </div>
       ${paceLegend()}
-      <p class="gps-tip">${window.nativeWalk ? '记录期间可锁屏。请勿强制退出 App，暂停或结束后停止定位。' : '请保持页面打开，锁屏可能中断定位。照片仅存本机。'}</p>
+      <p class="gps-tip">${window.nativeWalk ? '可锁屏，请勿强制退出。运动权限可选，暂停或结束后停止采集。' : '请保持页面打开，锁屏可能中断定位。照片仅存本机。'}</p>
       <div class="gps-actions">
         <button class="gps-btn-photo" data-gps-photo aria-label="拍一张">
           ${icon('paw')}
@@ -465,7 +467,10 @@ function updateFixStatus() {
   const stale = !GPS.paused && age >= GPS_RETRY_MS;
   const message = GPS.paused ? GPS.error || '已暂停 · 可继续或结束保存' :
     stale ? '定位已等待 ' + Math.floor(age/1000) + ' 秒 · 正在重试' :
-    GPS.error || (!GPS.points.length ? '正在定位…' : window.nativeWalk ? '记录中 · 已开启后台定位' :
+    GPS.error || (!GPS.points.length ? '正在定位…' :
+      window.nativeWalk && GPS.motionState==='still' ? '停留中 · 继续计时，不累计距离' :
+      window.nativeWalk && GPS.motionState==='walking' ? '记录中 · GPS + 步行辅助' :
+      window.nativeWalk ? '记录中 · GPS 定位' :
       GPS.wakeLock ? '记录中 · 已请求保持亮屏' : '记录中 · 请保持屏幕亮起');
   if (st.textContent !== message) st.textContent = message;
   $('.gps-live-dot')?.classList.toggle('warn',stale || !!GPS.error);
@@ -612,8 +617,9 @@ async function openTrackSummary(res) {
     return `${mo} 月 ${day} 日 · ${hh}:${mm}`;
   })();
 
-  const intervals = pts.slice(1).map((p,i) => (Date.parse(p.at)-Date.parse(pts[i].at))/1000)
-    .filter(seconds => Number.isFinite(seconds) && seconds >= 0);
+  const {pauses,inferred,intervals} = walkIntervals(pts,rec);
+  analysis.pauses=pauses;
+  analysis.inferred=inferred;
   const longest = intervals.reduce((a,b)=>Math.max(a,b),0);
   const incomplete = longest >= 60 || analysis.suspect.length > 0 ||
     (minutes >= 2 && pts.length < 2);
@@ -647,7 +653,8 @@ async function openTrackSummary(res) {
     </div>
 
     <div class="section">
-      ${incomplete ? `<div class="note-box warn" style="margin-bottom:10px">${icon('alert')}<span><b>轨迹可能不完整</b><br>${longest >= 60 ? '相邻定位点最长间隔 '+gapText+'（含暂停）。' : ''}${analysis.suspect.length ? '已跳过 '+analysis.suspect.length+' 段异常位移。' : ''}原记录距离仅供参考。</span></div>` : ''}
+      ${pauses.size ? `<p class="gps-tip">${inferred.size?'推测有一次暂停':'暂停 '+pauses.size+' 次'}，暂停期间的位移未计入距离。</p>` : ''}
+      ${incomplete ? `<div class="note-box warn" style="margin-bottom:10px">${icon('alert')}<span><b>轨迹可能不完整</b><br>${longest >= 60 ? '相邻定位点最长间隔 '+gapText+'。' : ''}${analysis.suspect.length ? '已跳过 '+analysis.suspect.length+' 段异常位移。' : ''}原记录距离仅供参考。</span></div>` : ''}
       <div class="track-map" id="track-map"></div>
       ${window.walkMap && pts.length ? `<button class="apple-route" data-apple-route>${icon('map')}在 Apple 地图上查看</button>` : ''}
       ${pts.length>1 ? `${paceLegend()}
@@ -655,12 +662,12 @@ async function openTrackSummary(res) {
           <label for="walk-scrub">拖动回看</label><output data-replay-text></output>
           <input id="walk-scrub" data-replay disabled type="range" min="0" max="${pts.length-1}" value="${pts.length-1}">
         </div>
-        <p class="gps-tip">${analysis.turns.length ? '↶ 可能的折返点 · ' : ''}${analysis.breaks.length ? '不连续的路段已断开。' : ''}速度为 GPS 估算，重叠路段可拖动分开看。</p>` : ''}
+        <p class="gps-tip">${analysis.turns.length ? '↶ 可能的折返点 · ' : ''}${analysis.breaks.length ? '不连续的路段已断开。' : ''}速度按同一路段的相邻读数估算，重叠路段可拖动分开看。</p>` : ''}
     </div>
 
     <div class="section track-info">
       ${status}
-      <p class="gps-tip">${pts.length} 个定位点${intervals.length ? ' · 最长间隔 '+gapText+'（含暂停）' : ''}</p>
+      <p class="gps-tip">${pts.length} 个定位点${intervals.length ? ' · 最长间隔 '+gapText : ''}</p>
     </div>
 
     <div class="section">

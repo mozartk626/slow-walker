@@ -86,7 +86,7 @@ function openLogWalk(routeId) {
     try {
       const note = $('[data-note]', sheet).value.trim();
       const wx = state.weather
-        ? `${state.weather.forecast} · ${Math.round(state.weather.airC)}°C`
+        ? [state.weather.forecast, state.weather.airC != null ? Math.round(state.weather.airC)+'°C' : ''].filter(Boolean).join(' · ') || null
         : null;
       await addWalk({ routeId: r.id, minutes, mood, note, weather: wx });
       if (!state.visited.has(r.id)) await toggleVisited(r.id);
@@ -211,7 +211,7 @@ function openHomePicker() {
     dialog.close();
     dialog.remove();
     applyHome();
-    Object.assign(state, {picked:null, range:'all', nearby:false, weather:null, wxState:'loading'});
+    Object.assign(state, {picked:null, range:'all', homeMode:false, homeWeather:null, weather:null, wxState:'loading'});
     render();
     loadWeather();
   }
@@ -248,7 +248,7 @@ function openHomePicker() {
     }
     const label = nearestArea(lat,lng);
     results.innerHTML = `<div class="home-match"><strong>${escapeHTML(detail)}</strong>
-      <small>天气参考区域 · ${escapeHTML(label)}</small>
+      <small>常用出发地区域 · ${escapeHTML(label)}</small>
       <button data-confirm-home>设为常用出发地</button></div>`;
     $('[data-confirm-home]',results).onclick = () => choose([label, lat, lng]);
   }
@@ -331,7 +331,7 @@ function renderProfile() {
 
   return `
   <div class="walk-intro">
-    <h1>我们</h1>
+    <h1>我的</h1>
     <p>把一起走过的日子收在这里。</p>
   </div>
   <div class="section">
@@ -404,7 +404,7 @@ function renderProfile() {
 
   <div class="section">
     <h3>常用出发地</h3>
-    <p style="margin:0 0 10px;font-size:13px;color:var(--ink-2)">用来算路线离你多远、天气按哪个区报。随时可以改。</p>
+    <p style="margin:0 0 10px;font-size:13px;color:var(--ink-2)">可切换到家附近找路线。无法定位时，天气和路线也会用这个地址。</p>
     <div class="ob-home-box">
       <div class="ob-home-state">
         <span class="ob-home-dot ok"></span>

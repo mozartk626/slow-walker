@@ -68,7 +68,7 @@ function startOnboarding(edit = false) {
               <button data-pref="${k}" aria-pressed="${prefs.has(k)}">${label}</button>`).join('')}</div>
           `}
           <button class="ob-cta" data-ob-next>${n === 1 ? '下一步' : edit ? '保存偏好' : HOME.configured ? '看看今天的推荐' : '下一步 · 选出发地'}</button>
-          <p class="ob-caption">偏好保存在这台设备上，可在「我们」修改。</p>
+          <p class="ob-caption">偏好保存在这台设备上，可在「我的」修改。</p>
         </div>
       </div>`;
     const input = el.querySelector('input');

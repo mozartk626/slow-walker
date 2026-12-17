@@ -42,7 +42,7 @@ const state = {
   tab: 'today',
   favorites: new Set(store.get('favorites', [])),
   preferences: store.get('preferences', []),
-  range: 'all', nearby: false, onlySaved: false, mapOpen: false,
+  range: 'all', homeMode:false, homeWeather:null, locating:false, onlySaved: false, mapOpen: false,
   mood: null,
   minutes: 0,
   picked: null,
@@ -147,68 +147,112 @@ function rainRisk(forecast) {
   return 0.2;
 }
 
+const WX_INTERVAL = 5 * 60 * 1000;
+const sgTime = ms => new Date(ms + 8*3600000).toISOString().slice(11,16);
+
+function localWeather(home, [areas, temps, uv, rain], now = Date.now()) {
+  const fresh = (time, minutes) => time <= now && now-time <= minutes*60000;
+  function distance(loc) {
+    return Math.hypot(loc.latitude-home.lat, loc.longitude-home.lng)*111;
+  }
+  function reading(feed, maxKm) {
+    const batch = feed?.readings?.[0];
+    const at = Date.parse(batch?.timestamp);
+    if (!fresh(at,20)) return null;
+    let closest = null;
+    for (const row of batch.data || []) {
+      if (!Number.isFinite(row.value)) continue;
+      const loc = feed.stations?.find(s=>s.id===row.stationId)?.location;
+      if (!loc) continue;
+      const km = distance(loc);
+      if (km <= maxKm && (!closest || km < closest.km)) closest = {at, km, value:row.value};
+    }
+    return closest;
+  }
+  const item = areas?.items?.[0];
+  const nearest = [...(areas?.area_metadata || [])].filter(m=>m.label_location)
+    .sort((a,b)=>distance(a.label_location)-distance(b.label_location))[0];
+  const end = Date.parse(item?.valid_period?.end);
+  const forecast = Date.parse(item?.valid_period?.start) <= now && now < end
+    ? item.forecasts?.find(f=>f.area===nearest?.name)?.forecast : null;
+  const air = reading(temps,15);
+  const gauge = reading(rain,5);
+  const index = uv?.records?.[0]?.index?.[0];
+  const uvIdx = fresh(Date.parse(index?.hour),90) && Number.isFinite(index.value) ? index.value : null;
+  if (!forecast && !air && !gauge) return null;
+  return {
+    area:nearest?.name || shortLabel(home.label), source:'NEA',
+    forecast:forecast || '', forecastEnd:forecast ? end : null,
+    airC:air?.value ?? null, airAt:air?.at, uv:uvIdx,
+    pavementC:air && uvIdx != null ? pavementC(air.value,uvIdx) : null,
+    rainAt:gauge?.at, rainMm:gauge?.value ?? null,
+    rainRisk:gauge?.value > 0 ? 1 : rainRisk(forecast)
+  };
+}
+
+async function neaFeed(name) {
+  const controller = new AbortController();
+  const timeout = setTimeout(()=>controller.abort(), 9000);
+  try {
+    const response = await fetch('https://api-open.data.gov.sg/v2/real-time/api/'+name,
+      {signal:controller.signal, cache:'no-store'});
+    return response.ok ? (await response.json()).data : null;
+  } catch { return null; }
+  finally { clearTimeout(timeout); }
+}
+
 let weatherRequest = 0;
-async function loadWeather() {
+async function loadWeather(prompt = false) {
   const request = ++weatherRequest;
-  if (!HOME.configured) {
-    state.weather = null;
+  state.locating = prompt;
+  const owner = walkOwner();
+  const current = () => request === weatherRequest && owner === walkOwner();
+  const repaint = () => {
+    if (state.tab === 'today' || state.tab === 'explore') render();
+  };
+  if (prompt) repaint();
+  const fix = usableFix(await positionOnce(prompt).catch(()=>({state:'unavailable'})));
+  if (!current()) return;
+  state.locating = false;
+  const moved = HERE.state !== fix.state || (fix.state === 'ok' && haversineM(HERE,fix)>250);
+  if (!prompt && HERE.state !== 'ok' && fix.state === 'ok' && !state.homeMode && state.range === 'all') {
+    state.range = 'local';
+  }
+  setHere(fix);
+  if (moved || prompt) state.picked = null;
+  const point = weatherOrigin();
+  if (!point) {
+    state.range = 'all';
+    state.weather = state.homeWeather = null;
     state.wxState = 'unset';
-    renderWeather();
+    repaint();
     return;
   }
-  try {
-    const [fcast, temp, uv] = await Promise.all([
-      fetch('https://api.data.gov.sg/v1/environment/2-hour-weather-forecast').then(r => r.json()),
-      fetch('https://api-open.data.gov.sg/v2/real-time/api/air-temperature').then(r => r.json()),
-      fetch('https://api-open.data.gov.sg/v2/real-time/api/uv').then(r => r.json())
-    ]);
-
-    if (request !== weatherRequest) return;
-    const item = fcast.items[0];
-    // 按用户确认过的家位置，挑最近的气象区（NEA 给了每个区的中心坐标）
-    const meta = Array.isArray(fcast.area_metadata) ? fcast.area_metadata : [];
-    let nearest = null, nearD = Infinity;
-    for (const m of meta) {
-      const loc = m && m.label_location;
-      if (!loc) continue;
-      const d = Math.hypot(loc.latitude - HOME.lat, loc.longitude - HOME.lng);
-      if (d < nearD) { nearD = d; nearest = m.name; }
-    }
-    const area = item.forecasts.find(f => f.area === nearest);
-    if (!area?.forecast) throw new Error('Missing local forecast');
-    const risk = rainRisk(area?.forecast);
-
-    const st = temp.data.stations;
-    const rd = temp.data.readings[0].data;
-    let best = null, bestD = 1e9;
-    for (const r of rd) {
-      const s = st.find(x => x.id === r.stationId);
-      if (!s) continue;
-      const d = Math.hypot(s.location.latitude - HOME.lat, s.location.longitude - HOME.lng);
-      if (d < bestD) { bestD = d; best = r.value; }
-    }
-
-    const uvIdx = uv.data.records[0].index[0].value;
-
-    if (!Number.isFinite(best) || !Number.isFinite(uvIdx)) throw new Error('Missing weather observation');
-    state.weather = {
-      forecast: area?.forecast || '—',
-      area: area.area,
-      rainRisk: risk,
-      airC: best,
-      uv: uvIdx,
-      pavementC: pavementC(best, uvIdx),
-      updated: new Date(item.update_timestamp),
-      source: 'NEA'
-    };
-    state.wxState = 'ok';
-  } catch (e) {
-    if (request !== weatherRequest) return;
+  if (moved || !state.weather || prompt) {
     state.weather = null;
-    state.wxState = 'error';
+    state.wxState = 'loading';
+    repaint();
   }
-  if (state.tab === 'today') render();
-  else renderWeather();
+  const feeds = await Promise.all(['two-hr-forecast','air-temperature','uv','rainfall'].map(neaFeed));
+  if (!current()) return;
+  state.weather = localWeather(point,feeds);
+  state.homeWeather = HOME.configured && point !== HOME ? localWeather(HOME,feeds) : null;
+  state.wxState = state.weather ? 'ok' : 'error';
+  repaint();
+}
+
+function locationStatus() {
+  if (state.locating) return '定位中…';
+  if (HERE.state === 'ok') return '当前位置';
+  if (HERE.state === 'outside') return '超出服务区';
+  if (HERE.state === 'idle') return '使用当前位置';
+  return '无法定位';
+}
+function originSwitch() {
+  return `<div class="origin-switch" role="group" aria-label="路线推荐中心">
+    <button data-near aria-pressed="${routeOrigin()===HERE}" ${state.locating?'disabled':''}>当前位置</button>
+    <button data-use-home aria-pressed="${routeOrigin()===HOME}">${HOME.configured?'家附近':'设置家附近'}</button>
+  </div>`;
 }
 
 function forecastText(text) {
@@ -223,10 +267,32 @@ function renderWeather() {
   const el = $('#wx');
   if (!el) return;
   const w = state.weather;
+  function locationControl() {
+    const button = document.createElement('button');
+    button.className = 'wx-locate';
+    button.disabled = state.locating;
+    button.textContent = HERE.state === 'idle' || state.locating ? locationStatus() : locationStatus()+' · 重试';
+    button.onclick = () => loadWeather(true);
+    el.append(button);
+  }
+  function refreshControl(label) {
+    const button = document.createElement('button');
+    button.className = 'wx-refresh';
+    button.textContent = label + ' ↻';
+    button.setAttribute('aria-label',label+'，刷新天气');
+    button.onclick = () => {
+      button.disabled = true;
+      button.textContent = '更新中…';
+      loadWeather(HERE.state === 'ok');
+    };
+    el.append(button);
+    if (HERE.state !== 'ok') locationControl();
+  }
 
   if (state.wxState === 'unset') {
     el.innerHTML = '<button class="home-prompt" data-edit-home>选择家附近的街区，查看当地天气 ›</button>';
     el.firstElementChild.onclick = openHomePicker;
+    locationControl();
     return;
   }
   if (state.wxState === 'loading') {
@@ -235,29 +301,41 @@ function renderWeather() {
   }
   if (state.wxState === 'error' || !w) {
     el.innerHTML = `<span class="wx-dot warn"></span><span class="wx-body"><span class="wx-line">天气暂时不可用，出发前留意路况</span></span>`;
+    refreshControl("重新获取");
     return;
   }
 
   const heat = pawRisk(w);
   const dot = heat === 2 ? 'bad' : heat || w.rainRisk > 0.5 ? 'warn' : 'ok';
-  const pawTxt = `估算路面 ${Math.round(w.pavementC)}°`;
+  const pawTxt = w.pavementC == null ? "路面温度暂无估算" : `估算路面 ${Math.round(w.pavementC)}°`;
   const hotNote = heat === 2 ? ' · 可能烫脚，建议晚点走' : heat ? ' · 当心烫脚' : '';
 
+  const rainLabel = w.rainMm == null ? '暂无雨量数据' : w.rainMm > 0 ? '附近测到雨' : '附近未测到雨';
+  const outlook = w.forecast ? `${w.forecastEnd ? sgTime(w.forecastEnd)+' 前' : '两小时预报'} · ${forecastText(w.forecast)}` : '预报暂缺';
   el.innerHTML = `
-    <span class="wx-dot ${dot}"></span>
-    <span class="wx-body">
-      <span class="wx-line"><b>${HOME.configured ? '' : '参考 · '}${escapeHTML(w.area || '新加坡')}</b><i>·</i>${forecastText(w.forecast)}</span>
-      <span class="wx-sub">${pawTxt}${hotNote}</span>
-    </span>
-    <span class="wx-temp">
-      <b>${w.airC ? Math.round(w.airC) + '°' : '—'}</b>
-      <small>UV ${w.uv}</small>
-    </span>`;
+    <div class="bay-reading"><strong>${w.airC == null ? '—' : Math.round(w.airC)+'°'}</strong>
+      <div>${rainLabel}<small>${escapeHTML(w.area || '新加坡')}${w.uv == null ? '' : ' · UV '+w.uv}</small></div>
+    </div>
+    <div class="wx-outlook">${outlook}</div>
+    <span class="bay-ground"><i class="wx-dot ${dot}"></i>${pawTxt}${hotNote}</span>`;
+  refreshControl(['NEA', w.airAt && '气温 '+sgTime(w.airAt), w.rainAt && '雨量 '+sgTime(w.rainAt)].filter(Boolean).join(' · '));
+}
+
+function bayScene(w, date = new Date()) {
+  const hour = (date.getUTCHours() + 8) % 24;
+  const night = hour < 7 || hour >= 19;
+  const rain = w?.rainMm > 0;
+  const tone = rain ? 'rain' : !w?.forecast ? 'unknown' : w.rainRisk > 0.5 || /cloud|haze|mist/i.test(w.forecast) ? 'cloud' : 'clear';
+  return {night, tone, image: rain ? 'rain' : night ? 'night' : 'day'};
 }
 
 /* ---------------- scoring ---------------- */
 // The whole product logic lives here: mood first, then weather, then fit.
 // Conservative UI prompts, not clinical burn thresholds or a safety guarantee.
+function routeWeather() {
+  return routeOrigin() === HOME && weatherOrigin() === HERE ? state.homeWeather : state.weather;
+}
+
 function pawRisk(w) {
   const estimate = Math.round(w?.pavementC);
   return estimate >= 45 ? 2 : estimate >= 40 ? 1 : 0;
@@ -281,7 +359,7 @@ function scoreRoute(r) {
     else s -= 25;
   }
 
-  const w = state.weather;
+  const w = routeWeather();
   if (w) {
     if (w.rainRisk > 0.5 && confirmedCover(r)) s += 22;
     if (pawRisk(w)) {
@@ -296,7 +374,7 @@ function scoreRoute(r) {
 
   // 离家距离：太远的降权。不是硬过滤——用户可能就是想跑远一点。
   // 家门口/1km 内不降，3km 以上明显降，5km 以上基本排到后面。
-  const _km = (typeof routeHomeKm === 'function' && HOME.configured) ? routeHomeKm(r) : null;
+  const _km = (typeof routeHomeKm === 'function' && routeOrigin()) ? routeHomeKm(r) : null;
   if (_km != null) {
     if (_km > 8) s -= 22;
     else if (_km > 5) s -= 14;
@@ -328,8 +406,8 @@ function inRange(km, range) {
 }
 
 function parksInRange(range) {
-  if (!HOME.configured) return [];
-  return PET_PARKS.map(park => ({...park, km:haversineM(HOME,park)/1000}))
+  if (!routeOrigin()) return [];
+  return PET_PARKS.map(park => ({...park, km:haversineM(routeOrigin(),park)/1000}))
     .filter(p => inRange(p.km, range)).sort((a,b) => a.km-b.km);
 }
 
@@ -341,7 +419,7 @@ function parkIdeas(parks, today = false) {
   </div>`;
   const limit = today ? 2 : 3;
   return `<section class="park-ideas">
-    <h3>${today ? '家附近的散步去处' : '也可以去这些公园'}</h3>
+    <h3>${today ? '附近的散步去处' : '也可以去这些公园'}</h3>
     <p>NParks 宠物友好名录 · 距离按公园参考点估算，开放路段请看园方公告。</p>
     ${parks.slice(0,limit).map(card).join('')}
     ${parks.length > limit ? `<details><summary>再看 ${parks.length-limit} 个去处</summary>${parks.slice(limit).map(card).join('')}</details>` : ''}
@@ -356,7 +434,7 @@ function filteredRoutes() {
     (state.mood !== 'run' || r.offleash) &&
     routeFilters.every(([key, , matches]) => !state.filters.has(key) || matches(r))
   ).sort((a, b) => {
-    if (state.nearby) {
+    if (routeOrigin() === HERE) {
       const diff = (distanceToStart(a) ?? Infinity) - (distanceToStart(b) ?? Infinity);
       if (diff) return diff;
     }
@@ -402,7 +480,7 @@ function routeCard(r, i) {
     `<span class="pill"><b>${r.distanceKm}</b> km</span>`,
     `<span class="pill">${transitText(r)}</span>`
   ];
-  const hd = state.tab === 'explore' && state.nearby && distanceToStart(r) != null
+  const hd = state.tab === 'explore' && routeOrigin() === HERE && distanceToStart(r) != null
     ? '距起点 ' + distanceToStart(r).toFixed(1) + ' km' : homeDistText(r);
   if (hd) pills.push(`<span class="pill dist">${hd}</span>`);
   if (r.mine) pills.push(`<span class="pill mine">我建的</span>`);
@@ -429,7 +507,7 @@ function routeCard(r, i) {
 
 /* 推荐理由：由天气和心情拼一句话，不是复述摘要 */
 function reasonFor(r) {
-  const w = state.weather;
+  const w = routeWeather();
   const bits = [];
   const matches = PREFERENCES.filter(([key,,test]) => state.preferences.includes(key) && test(r));
   if (matches.length) bits.push('符合你选的「' + matches.map(p => p[1]).slice(0,2).join('、') + '」');
@@ -451,8 +529,8 @@ function reasonFor(r) {
 
 /* 「今天走这条」大卡：结论 + 一个主按钮 */
 function heroRouteCard(r, next) {
-  const wet = state.weather?.rainRisk > 0.5;
-  const later = wet || pawRisk(state.weather);
+  const wet = routeWeather()?.rainRisk > 0.5;
+  const later = wet || pawRisk(routeWeather());
   const label = wet ? (confirmedCover(r) ? '有盖路线' : '雨后备选') :
     later ? '晚些再走' : r.verified ? '今天走这条' : '路线参考';
   const visited = state.visited.has(r.id);
@@ -463,7 +541,7 @@ function heroRouteCard(r, next) {
     `<span class="pill"><b>${r.distanceKm}</b> km</span>`,
     `<span class="pill">${transitText(r)}</span>`
   ];
-  const hd = state.tab === 'explore' && state.nearby && distanceToStart(r) != null
+  const hd = state.tab === 'explore' && routeOrigin() === HERE && distanceToStart(r) != null
     ? '距起点 ' + distanceToStart(r).toFixed(1) + ' km' : homeDistText(r);
   if (hd) pills.push(`<span class="pill dist">${hd}</span>`);
   if (r.mine) pills.push(`<span class="pill mine">我建的</span>`);
@@ -513,15 +591,15 @@ function toggleFavorite(id) {
 }
 
 function todayPool() {
-  const local = HOME.configured ? ROUTES.filter(r => inRange(routeHomeKm(r),'local')) : [...ROUTES];
+  const local = routeOrigin() ? ROUTES.filter(r => inRange(routeHomeKm(r),'local')) : [...ROUTES];
   const sorted = local.sort((a,b) => scoreRoute(b) - scoreRoute(a));
-  const wet = state.weather?.rainRisk > 0.5;
+  const wet = routeWeather()?.rainRisk > 0.5;
   const covered = wet ? sorted.filter(confirmedCover) : [];
   if (covered.length) return covered;
   const verified = sorted.filter(r => r.verified === true);
   const pool = verified.length ? verified : sorted;
   // Rotate comparable choices daily in Singapore, keeping nearby and preferred routes first.
-  if (!wet && !pawRisk(state.weather) && !state.preferences?.length && pool.length > 1) {
+  if (!wet && !pawRisk(routeWeather()) && !state.preferences?.length && pool.length > 1) {
     const count = pool.filter(r => scoreRoute(pool[0]) - scoreRoute(r) <= 4).length;
     const day = Math.floor((Date.now() + 8 * 3600000) / 86400000);
     pool.unshift(...pool.splice(day % count, 1));
@@ -535,17 +613,22 @@ function renderToday() {
   const pool = todayPool();
   const top = pool.find(r => r.id === state.picked) || pool[0];
   const caution = state.weather?.rainRisk > 0.5 || pawRisk(state.weather);
+  const {night,tone,image} = bayScene(state.weather);
+  const greeting = state.weather?.rainMm > 0 ? '等雨停了再走吧。' :
+    state.weather?.rainRisk > 0.5 ? "预报有雨，晚点走？" : caution ? '晚点再走吧。' :
+    night ? "去散散步？" : "出去走走？";
   return `
-  <section class="walk-invite">
-    <div>
-      <h1>${dogName ? escapeHTML(dogName) + '，<br>' : ''}${caution ? '晚点再走吧。' : '出去走走？'}</h1>
-      <button data-start-gps>${icon('route')}${caution ? 'GPS 记录' : '随便走走 · GPS'}</button>
+  <section class="walk-invite bay ${night ? 'night' : ''} ${tone}">
+    <img class="bay-art" src="art/bay-${image}.webp" fetchpriority="high" alt="">
+    <div class="bay-copy">
+      <h1>${dogName ? `<span>${escapeHTML(dogName)}</span>，` : ''}${greeting}</h1>
+      <div id="wx" aria-live="polite"></div>
     </div>
-    <img src="art/adagio.webp" alt="">
   </section>
   <div class="routes">
-    <button class="home-line" data-edit-home>${HOME.configured ? `<b>${escapeHTML(shortLabel(HOME.label))} · 2 km 内</b><span>换出发地 ›</span>` : '<b>全岛精选</b><span>设置出发地 ›</span>'}</button>
-    ${top ? heroRouteCard(top, pool.length > 1) : `<p class="local-empty">${HOME.configured ? '2 km 内还没有收录路线。' : '还没有收录路线。'}${parks.length ? '可以先看看附近的公园。' : caution ? '可以先收藏下次想走的地方。' : '试试沿熟悉的小路走 10 分钟再原路返回，用 GPS 存成自己的路线。'}</p>`}
+    ${originSwitch()}
+    <button class="home-line" data-edit-home>${routeOrigin() ? `<b>${escapeHTML(originLabel())} · 2 km 内</b><span>${HOME.configured ? "修改" : "设置"}出发地 ›</span>` : '<b>全岛精选</b><span>设置出发地 ›</span>'}</button>
+    ${top ? heroRouteCard(top, pool.length > 1) : `<p class="local-empty">${routeOrigin() ? '2 km 内还没有收录路线。' : '还没有收录路线。'}${parks.length ? '可以先看看附近的公园。' : caution ? '可以先收藏下次想走的地方。' : '试试沿熟悉的小路走 10 分钟再原路返回，用 GPS 存成自己的路线。'}</p>`}
     ${parkIdeas(parks,true)}
     <button class="more-toggle" data-explore>还可以去哪里？ →</button>
   </div>
@@ -558,20 +641,19 @@ function renderExplore() {
   const activeFilters = state.filters.size;
   const rain = state.mood === 'rain';
   const results = rain ? recommendationPool(list) : list;
-  const parks = !state.nearby && !state.mood && !activeFilters && !state.minutes && !state.onlySaved
+  const parks = !state.mood && !activeFilters && !state.minutes && !state.onlySaved
     ? parksInRange(state.range) : [];
   return `
-  <div class="walk-intro"><h1>探索新加坡</h1>
-    <p>${HOME.configured && !state.nearby ? '从 ' + escapeHTML(shortLabel(HOME.label)) + ' 出发 · 按直线距离筛选' : '按心情挑路，或看看离你最近的起点。'}</p></div>
-  ${HOME.configured ? `<div class="range-tabs">${[['local','2 km 内'],['near','2–5 km'],['far','5 km 外'],['all','全岛']].map(([key,label]) =>
-    `<button data-range="${key}" aria-pressed="${!state.nearby && state.range === key}">${label}</button>`).join('')}</div>` : ''}
+  <div class="walk-intro"><h1>推荐路线</h1>
+    <p>${routeOrigin() ? '从 ' + escapeHTML(originLabel()) + ' 出发 · 按直线距离筛选' : '按心情挑路，或看看离你最近的起点。'}</p></div>
+  ${originSwitch()}
+  ${routeOrigin() ? `<div class="range-tabs">${[['local','2 km 内'],['near','2–5 km'],['far','5 km 外'],['all','全岛']].map(([key,label]) =>
+    `<button data-range="${key}" aria-pressed="${state.range === key}">${label}</button>`).join('')}</div>` : ''}
   <div class="explore-tools">
-    <button data-near aria-pressed="${state.nearby}">${HERE.state === 'locating' ? '定位中…' : '附近路线'}</button>
     <button data-saved aria-pressed="${state.onlySaved}">收藏 ${state.favorites.size}</button>
     <button data-map aria-pressed="${state.mapOpen}">起点地图</button>
   </div>
-  ${HERE.state === 'denied' || HERE.state === 'unsupported' ? '<p class="near-note">无法定位，仍可按心情和时长找路线。</p>' : ''}
-  ${state.nearby ? '<p class="near-note">按当前位置到起点的直线距离排序，位置仅用于本次浏览。</p>' : ''}
+  ${HERE.state !== 'ok' && HERE.state !== 'idle' ? `<p class="near-note">${locationStatus()}，${HOME.configured?'已使用常用出发地':'暂时显示全岛路线'}。</p>` : ''}
   ${state.range !== 'all' ? parkIdeas(parks) : ''}
   ${state.mapOpen && results.length ? exploreMap(results) : ''}
   <div class="moods">
@@ -967,12 +1049,14 @@ function openRoute(id, opts = {}) {
 }
 
 function weatherBlock(r) {
-  const w = state.weather;
+  const w = routeWeather();
   if (!w) return `<div class="note-box info">${icon('info')}<span>没拿到天气，出门前看一眼天。</span></div>`;
   const wet = w.rainRisk > 0.5;
   const hot = pawRisk(w);
   const lines = [];
-  lines.push(`${escapeHTML(w.area || "出发地")} 两小时预报：${forecastText(w.forecast)}。路面温度约 ${Math.round(w.pavementC)}°C，仅供参考。`);
+  if (w.rainAt) lines.push(`${sgTime(w.rainAt)} 附近气象站${w.rainMm > 0 ? '测到降雨' : '未测到降雨'}。`);
+  if (w.forecast) lines.push(`${escapeHTML(w.area || "出发地")} 两小时预报为${forecastText(w.forecast)}。`);
+  if (w.pavementC != null) lines.push(`路面温度约 ${Math.round(w.pavementC)}°C，仅供参考。`);
   if (wet) lines.push('可能有雨，留意天气变化。树荫不能替代有盖步道。');
   if (hot) lines.push('路面可能烫脚，建议等路面降温后再出门。');
   return `<div class="note-box ${wet || hot ? 'caution' : 'info'}">${icon('info')}<span>${lines.join(' ')}</span></div>`;
@@ -1008,7 +1092,11 @@ async function showDraft() {
 
 function render() {
   const main = $('#main');
-  $('#wx').hidden = state.tab !== 'today';
+  const area = $('#brand-area');
+  area.textContent = HERE.state === 'ok' ? '⌖ '+(state.weather?.area || '当前位置') :
+    HOME.configured ? '家 · '+shortLabel(HOME.label) : '新加坡';
+  area.title = HERE.state === 'ok' ? '天气按当前位置显示' : '天气按常用出发地显示';
+  document.body.classList.toggle('at-home', state.tab === 'today');
   if (state.tab === 'today') {
     main.innerHTML = renderToday();
   } else if (state.tab === 'profile') {
@@ -1024,14 +1112,13 @@ function render() {
   const explore = $('[data-explore]');
   if (state.tab === 'today') $('.home-line',main).onclick = openHomePicker;
   if (explore) explore.onclick = () => {
-    const near = HOME.configured && (parksInRange('near').length || ROUTES.some(r => inRange(routeHomeKm(r),'near')));
-    Object.assign(state, {range:HOME.configured ? (near ? 'near' : 'far') : 'all',
-      nearby:false, minutes:0, mood:null, onlySaved:false, mapOpen:false});
+    const near = routeOrigin() && (parksInRange('near').length || ROUTES.some(r => inRange(routeHomeKm(r),'near')));
+    Object.assign(state, {range:routeOrigin() ? (near ? 'near' : 'far') : 'all',
+      minutes:0, mood:null, onlySaved:false, mapOpen:false});
     state.filters.clear();
     $('[data-tab="explore"]').click();
   };
   $$('[data-range]').forEach(b => b.onclick = () => {
-    state.nearby = false;
     state.range = b.dataset.range;
     render();
   });
@@ -1039,16 +1126,16 @@ function render() {
   if (saved) saved.onclick = () => { state.onlySaved = !state.onlySaved; render(); };
   const map = $('[data-map]');
   if (map) map.onclick = () => { state.mapOpen = !state.mapOpen; render(); };
-  const near = $('[data-near]');
+  const near = $('[data-near]',main);
   if (near) near.onclick = () => {
-    if (state.nearby) { state.nearby = false; render(); return; }
-    const owner = walkOwner();
-    locateHere(() => {
-      if (owner !== walkOwner()) return;
-      state.nearby = HERE.state === 'ok';
-      if (state.nearby) state.range = 'all';
-      if (state.tab === 'explore') render();
-    });
+    Object.assign(state,{homeMode:false,range:state.homeMode ? 'local' : 'all',picked:null});
+    loadWeather(true);
+  };
+  const home = $('[data-use-home]',main);
+  if (home) home.onclick = () => {
+    if (!HOME.configured) { openHomePicker(); return; }
+    Object.assign(state,{homeMode:true,range:'local',picked:null});
+    render();
   };
   const prefs = $('[data-preferences]');
   if (prefs) prefs.onclick = () => startOnboarding(true);
@@ -1079,7 +1166,6 @@ function render() {
   if (reset) reset.onclick = () => {
     state.filters.clear();
     state.range = 'all';
-    state.nearby = false;
     state.onlySaved = false;
     state.minutes = 0;
     state.mood = null;
@@ -1188,7 +1274,8 @@ function render() {
   renderWeather();
 }
 
-$$('.tab').forEach(t => t.onclick = () => {
+$$('[data-tab]').forEach(t => t.onclick = event => {
+  event.preventDefault();
   state.tab = t.dataset.tab;
   render();
   window.scrollTo(0, 0);
@@ -1209,7 +1296,10 @@ new MutationObserver(() => {
 // Do not show a guest's diary while a saved session is being restored.
 $('.shell').inert = $('.tabbar').inert = true;
 $('#main').innerHTML = '<div class="first-walk"><img src="art/hello.webp" alt=""><p>准备出门…</p></div>';
-setInterval(loadWeather, 5 * 60 * 1000);
+setInterval(() => { if (!document.hidden && !state.locating) loadWeather(); }, WX_INTERVAL);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !state.locating) loadWeather();
+});
 
 // 往下滚时把顶栏收紧一点，把空间让给内容
 (() => {

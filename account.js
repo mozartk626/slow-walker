@@ -34,12 +34,12 @@ async function switchWalkOwner() {
   document.querySelector('#onboarding')?.remove();
   document.querySelector('#home-picker')?.remove();
   Object.assign(journal, { profile: null, walks: [], spots: [], loaded: false });
-  Object.assign(HERE, { lat: null, lng: null, label: null, state: 'idle' });
+  setHere({state:'idle'});
   ROUTES.splice(0, ROUTES.length, ...ROUTES_SEED);
   trackList = []; localPendingCount = 0;
   Object.assign(state, { visited: new Set(store.get('visited', [])), picked: null,
     favorites: new Set(store.get('favorites', [])), preferences: store.get('preferences', []),
-    filters: new Set(), range: 'all', minutes: 0, mood: null, nearby: false, onlySaved: false,
+    filters: new Set(), range: 'all', minutes: 0, mood: null, homeMode:false, homeWeather:null, locating:false, onlySaved: false,
     weather: null, wxState: 'loading', tab: 'today', route: null });
   applyHome();
   render();
@@ -501,7 +501,7 @@ function authFormHTML(offline) {
   return `
     <div class="detail-hero" style="padding-bottom:12px">
       <h2 style="font-family:var(--serif);font-size:26px;font-weight:400">Slow <i style="color:var(--brick);font-style:italic">Walker</i></h2>
-      <p>登录后可在「我们」里同步轨迹和日记。照片留在本机，访客记录不会自动合并。</p>
+      <p>登录后可在「我的」里同步轨迹和日记。照片留在本机，访客记录不会自动合并。</p>
     </div>
 
     ${offline ? `
@@ -587,7 +587,7 @@ function authProfileHTML() {
       <div class="timeline">
         <div class="tl-item">
           <p class="tl-name">已走过 ${state.visited.size} 条路线</p>
-          <p class="tl-note">可在「我们」开启自动同步 GPS 轨迹和日记，散步照片仅保存在本机。</p>
+          <p class="tl-note">可在「我的」开启自动同步 GPS 轨迹和日记，散步照片仅保存在本机。</p>
         </div>
       </div>
     </div>

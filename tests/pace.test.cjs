@@ -8,7 +8,7 @@ function setup(extra={}) {
   return vm.runInNewContext(src+`
     saveDraft = () => {};
     Object.assign(GPS,{active:true,breakSegment:true,lastFixAt:0});
-    ({GPS,gpsOnPoint,trackAnalysis,loadTrackPoints,refreshGpsFix,paceRGB})
+    ({GPS,gpsOnPoint,trackAnalysis,walkIntervals,loadTrackPoints,refreshGpsFix,paceRGB})
   `,{document:{addEventListener(){}},window:{addEventListener(){}},gpsOnUpdate(){},...extra});
 }
 function fix(m,sec,speed=1,accuracy=4) {
@@ -141,4 +141,72 @@ test('uncertain native speed uses distance estimate and gradient interpolates',(
   assert.notDeepEqual(paceRGB(3),paceRGB(4));
   assert.deepEqual(paceRGB(9),paceRGB(8));
   assert.notDeepEqual(paceRGB(null),paceRGB(0));
+});
+
+test('short weak-signal spikes are softened without smearing across pause or changing geometry',()=>{
+  const {trackAnalysis}=setup();
+  const pts=Array.from({length:30},(_,i)=>({lat:1.3+i*3/111195,lng:103.8,
+    at:new Date(i*3000).toISOString(),accuracy:15,speed:i===8?4:i<15?1:2,segmentStart:i===15}));
+  const copy=JSON.stringify(pts);
+  const a=trackAnalysis(pts);
+  assert(a.speeds[8]<4);
+  assert.equal(a.speeds[15],null);
+  assert(Math.abs(a.speeds[16]-7.2)<.01);
+  assert.equal(a.breaks.length,1);
+  assert.equal(JSON.stringify(pts),copy);
+});
+test('manual pauses, inferred old pause and actual GPS losses remain separate',()=>{
+  const {walkIntervals}=setup();
+  const pts=[0,10,610,690,700].map((s,i)=>({at:new Date(s*1000).toISOString(),segmentStart:i===2||i===3}));
+  const rec={started_at:pts[0].at,ended_at:pts.at(-1).at,elapsed:100000};
+  const old=walkIntervals(pts,rec);
+  assert(old.inferred.has(2));
+  assert.equal(Math.max(...old.intervals),80);
+  assert.equal(walkIntervals(pts,{...rec,elapsed:700000}).pauses.size,0);
+  assert.equal(walkIntervals(pts,{...rec,pauseFormat:1}).pauses.size,0);
+  pts[2].resumed=true;
+  const known=walkIntervals(pts,{...rec,pauseFormat:1});
+  assert(known.pauses.has(2));
+  assert(!known.inferred.size);
+  assert.equal(Math.max(...known.intervals),80);
+});
+
+function assistedFix(m,sec,speed,motionSpeed,accuracy=15) {
+  const f=fix(m,sec,speed,accuracy);
+  Object.assign(f.coords,{motionSpeed,speedAccuracy:.9});
+  return f;
+}
+test('motion assistance limits noisy speed while preserving a real sustained pace change',()=>{
+  const {GPS,gpsOnPoint,trackAnalysis}=setup();
+  for(let i=0;i<40;i++){
+    const m=i<=20?5*i:100+10*(i-20);
+    gpsOnPoint(assistedFix(m,i*4,i%2?3.73:.62,i<=20?1.25:2.5));
+  }
+  const a=trackAnalysis(GPS.points);
+  assert(a.speeds.slice(2,16).every(s=>s>3.5&&s<5.5));
+  assert(a.speeds.slice(26).every(s=>s>8&&s<10));
+  assert(Math.abs(GPS.distanceM-290)<.1);
+});
+test('three stationary minutes do not accrue drift or allow a jump on the first step',()=>{
+  const {GPS,gpsOnPoint}=setup();
+  gpsOnPoint(assistedFix(0,0,1,1));
+  for(let i=1;i<=180;i++)gpsOnPoint(assistedFix(i%2?12:-10, i, 2,0));
+  assert.equal(GPS.distanceM,0);
+  gpsOnPoint(assistedFix(18,181,3,1));
+  assert.equal(GPS.distanceM,0);
+  gpsOnPoint(assistedFix(5,185,1,1));
+  assert(Math.abs(GPS.distanceM-5)<.01);
+});
+test('resuming 82m away does not count the gap or carry over motion state',()=>{
+  const {GPS,gpsOnPoint,trackAnalysis}=setup();
+  gpsOnPoint(assistedFix(0,0,1,1));
+  gpsOnPoint(assistedFix(5,4,1,1));
+  gpsOnPoint(assistedFix(6,6,0,0));
+  GPS.breakSegment=true;
+  gpsOnPoint(assistedFix(87,1180,1,undefined));
+  assert(GPS.points.at(-1).resumed);
+  assert.equal(GPS.motionState,null);
+  gpsOnPoint(assistedFix(92,1184,1,undefined));
+  assert(Math.abs(GPS.distanceM-10)<.01);
+  assert.equal(trackAnalysis(GPS.points).speeds[2],null);
 });

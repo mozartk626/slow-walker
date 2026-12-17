@@ -60,7 +60,7 @@ const TrackStore = (() => {
   async function saveLocal(rec) {
     const id = rec.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const row = {
-      checkpoint: rec.checkpoint, nativeRunning: !!rec.nativeRunning,
+      pauseFormat:rec.pauseFormat, checkpoint: rec.checkpoint, nativeRunning: !!rec.nativeRunning,
       draft: !!rec.draft, elapsed: rec.elapsed || 0,
       id, owner: rec.owner || walkOwner(),
       photos: rec.photos || [],
@@ -73,7 +73,7 @@ const TrackStore = (() => {
       note: rec.note || null,
       mood: rec.mood || null,
       weather: rec.weather || null,
-      points: (rec.points || []).map(p => ({ lat: p.lat, lng: p.lng, at: p.at, speed: p.speed ?? null, accuracy: p.accuracy ?? null, segmentStart: !!p.segmentStart })),
+      points: (rec.points || []).map(p => ({ lat: p.lat, lng: p.lng, at: p.at, speed: p.speed ?? null, accuracy: p.accuracy ?? null, segmentStart: !!p.segmentStart, resumed: !!p.resumed })),
       autoQueued: !!rec.autoQueued,
       syncedTrackId: rec.syncedTrackId || null,
       savedAt: Date.now()
@@ -145,7 +145,7 @@ const TrackStore = (() => {
         source: 'local',
         syncedTrackId: t.syncedTrackId, photos: t.photos,
         synced: !!t.syncedTrackId, autoQueued: !!t.autoQueued,
-        points: t.points
+        pauseFormat:t.pauseFormat, elapsed:t.elapsed, points: t.points
       }));
     } catch (e) {
       console.warn('listAll local', e && e.message);
@@ -155,7 +155,7 @@ const TrackStore = (() => {
     const cloudIds = new Set(cloud.map(c => String(c.id)));
     for (const t of cloud) {
       const copy = local.find(l => String(l.syncedTrackId) === String(t.id));
-      if (copy) { t.photos = copy.photos; t.localId = copy.localId; t.points = copy.points; }
+      if (copy) { t.photos = copy.photos; t.localId = copy.localId; t.points = copy.points; t.elapsed=copy.elapsed; t.pauseFormat=copy.pauseFormat; }
     }
     const localOnly = local.filter(l => !l.syncedTrackId || !cloudIds.has(String(l.syncedTrackId)));
 
@@ -168,7 +168,7 @@ const TrackStore = (() => {
   async function pointsOf(rec) {
     if (!rec) return [];
     if (Array.isArray(rec.points) && rec.points.length) {
-      return rec.points.map((p, i) => ({ seq: i, lat: p.lat, lng: p.lng, at: p.at, speed: p.speed ?? null, accuracy: p.accuracy ?? null, segmentStart: !!p.segmentStart }));
+      return rec.points.map((p, i) => ({ seq: i, lat: p.lat, lng: p.lng, at: p.at, speed: p.speed ?? null, accuracy: p.accuracy ?? null, segmentStart: !!p.segmentStart, resumed: !!p.resumed }));
     }
     if (typeof loadTrackPoints === 'function' && rec.id != null) {
       return loadTrackPoints(rec.id).catch(() => []);
@@ -240,11 +240,13 @@ const TrackStore = (() => {
           r.stagedId = tid;
           await tx('readwrite', s => s.put(r));
         }
+        // Preserve compatibility: missing one sequence number means a GPS break,
+        // missing two marks a manual resume. Older readers break the line for both.
         let seq = -1;
         for (let i=0; i<r.points.length; i+=200) {
           if (!allowed()) throw new Error('同步暂停');
           const chunk = r.points.slice(i,i+200).map(p => ({
-            track_id:tid,user_id:owner,seq:(seq += p.segmentStart && seq>=0 ? 2 : 1),
+            track_id:tid,user_id:owner,seq:(seq += p.segmentStart && seq>=0 ? (p.resumed ? 3 : 2) : 1),
             accuracy_m:p.accuracy ?? null,speed_mps:p.speed ?? null,lat:p.lat,lng:p.lng,at:p.at
           })).filter(p => p.seq>cursor);
           if (!chunk.length) continue;

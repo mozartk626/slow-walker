@@ -58,6 +58,50 @@ function trackBreak(a,b) {
   return !!b.segmentStart || Date.parse(b.at) - Date.parse(a.at) > GPS_GAP_MS;
 }
 
+// Stabilize speed only within a continuous leg. A short median window resists
+// isolated velocity spikes. Use a wider window when location uncertainty is high.
+function smoothWalkSpeeds(pts, raw) {
+  const times = pts.map(p => Date.parse(p.at));
+  return raw.map((speed,i) => {
+    if (speed == null || !Number.isFinite(times[i])) return speed;
+    const weak = pts[i].accuracy > 8;
+    const radius = weak ? 14000 : 6000;
+    let a=i,b=i;
+    while (a>0 && raw[a-1]!=null && times[i]-times[a-1]<=radius && i-a<24) a--;
+    while (b+1<raw.length && raw[b+1]!=null && times[b+1]-times[i]<=radius && b-i<24) b++;
+    if (b-a < (weak ? 2 : 4)) return speed;
+    const sorted=raw.slice(a,b+1).sort((x,y)=>x-y);
+    const mid=sorted.length>>1;
+    const median=(sorted[mid]+sorted[(sorted.length-1)>>1])/2;
+    let sum=0, weight=0;
+    for (let j=a;j<=b;j++) {
+      const w=1-.65*Math.abs(times[j]-times[i])/radius;
+      const limit=weak ? 1 : 1.8;
+      sum += w*Math.min(median+limit,Math.max(median-limit,raw[j]));
+      weight += w;
+    }
+    return sum/weight;
+  });
+}
+
+// Old diaries store only a segment boundary. Identify a likely pause only
+// when a single long break closely accounts for the time removed by the timer.
+function walkIntervals(pts,rec) {
+  const gaps=pts.map((p,i)=>i ? (Date.parse(p.at)-Date.parse(pts[i-1].at))/1000 : 0);
+  const pauses=new Set(), inferred=new Set();
+  pts.forEach((p,i)=>{ if (i && p.segmentStart && p.resumed) pauses.add(i); });
+  const elapsed=rec.elapsed>0 ? rec.elapsed/1000 : rec.minutes*60;
+  const wall=(Date.parse(rec.ended_at)-Date.parse(rec.started_at))/1000;
+  const idle=wall-elapsed;
+  if (!pauses.size && elapsed>0 && idle>=60 && rec.pauseFormat!==1) {
+    const candidates=gaps.flatMap((gap,i)=>pts[i].segmentStart && gap>=60 &&
+      Math.abs(gap-idle)<=Math.min(gap*.15,rec.elapsed>0?35:60) ? [i] : []);
+    if(candidates.length===1) { pauses.add(candidates[0]); inferred.add(candidates[0]); }
+  }
+  const intervals=gaps.filter((gap,i)=>i && !pauses.has(i) && Number.isFinite(gap) && gap>=0);
+  return {pauses,inferred,intervals};
+}
+
 // One entry per measured point. Never infer speed across pauses or GPS outages.
 function trackAnalysis(pts) {
   const runs = [], turns = [], speeds = [null], breaks = [], suspect = [];
@@ -87,11 +131,6 @@ function trackAnalysis(pts) {
       seconds > 0 ? (distances[i]-distances[windowStart])/seconds : null;
     const kmh = speed == null || speed > (measured ? 10 : MAX_INFERRED_MPS) ? null : speed * 3.6;
     speeds.push(kmh);
-    const band = kmh == null ? 3 : kmh < 2 ? 0 : kmh < 5 ? 1 : 2;
-    const run = runs.at(-1);
-    if (run && run.band === band && run.end === i-1) run.end = i;
-    else runs.push({from:i-1,end:i,band});
-
     if (kmh == null) { start = i; continue; }
     // Compare both legs over several metres to reject small heading changes.
     let j = i-1;
@@ -107,7 +146,19 @@ function trackAnalysis(pts) {
       lastTurn = distances[j];
     }
   }
-  return {runs,turns,speeds,breaks,suspect};
+  const filtered=smoothWalkSpeeds(pts,speeds);
+  const boundaries=new Set(breaks);
+  for(let i=1;i<filtered.length;i++) {
+    if(boundaries.has(i)) continue;
+    const kmh=filtered[i];
+    const band = kmh == null ? 3 : kmh < 2 ? 0 : kmh < 5 ? 1 : 2;
+    const run = runs.at(-1);
+    if (run && run.band === band && run.end === i-1) run.end = i;
+    else runs.push({from:i-1,end:i,band});
+
+  }
+  return {runs,turns,speeds:filtered,breaks,suspect};
+
 }
 
 
@@ -210,7 +261,7 @@ function draftKey() { return 'draft-' + walkOwner(); }
 
 function gpsSnapshot() {
   return {
-    id: draftKey(), owner: GPS.owner, draft: true, checkpoint: Date.now(), nativeRunning: !GPS.paused, elapsed: gpsElapsedMs(),
+    pauseFormat:1, id: draftKey(), owner: GPS.owner, draft: true, checkpoint: Date.now(), nativeRunning: !GPS.paused, elapsed: gpsElapsedMs(),
     route_id: GPS.routeId, started_at: new Date(GPS.startedAt).toISOString(),
     distance_m: GPS.distanceM, points: GPS.points, photos: GPS.photos.slice(),
     note: GPS.title, mood: state.mood,
@@ -279,13 +330,28 @@ async function gpsStart(routeId = null, draft = null) {
     if (!perm.ok) throw new Error(perm.reason);
   }
   Object.assign(GPS, {
-    owner: walkOwner(), active: true, paused: true, breakSegment: false, lastStationary: null, points: draft?.points || [],
+    owner: walkOwner(), active: true, paused: true, motionState:null, stillAt:0, breakSegment: false, lastStationary: null, points: draft?.points || [],
     startedAt: draft ? Date.parse(draft.started_at) : Date.now(), elapsed: draft?.elapsed || 0,
     distanceM: draft?.distance_m || 0, photos: draft?.photos || [], error: null,
     title: draft?.note || '', routeId: draft?.route_id || routeId
   });
   if (window.nativeWalk) await window.nativeWalk.start(draft);
   else if (!draft) watchWalk();
+}
+
+// Both inputs use metres per second. Motion is optional; never assume a
+// particular stride length, and never add pedometer distance on top of GPS.
+function walkVelocity(c) {
+  const gps = Number.isFinite(c.speed) && c.speed >= 0 &&
+    (c.speedAccuracy == null || (c.speedAccuracy >= 0 && c.speedAccuracy <= 1.5)) ? c.speed : null;
+  const motion = c.motionSpeed;
+  if (!Number.isFinite(motion) || motion < 0 || motion > 5.5) return gps;
+  if (motion === 0) return 0;
+  if (gps == null) return motion;
+  const strong = c.accuracy <= 8 && c.speedAccuracy >= 0 && c.speedAccuracy <= .5;
+  if (strong) return gps * .8 + motion * .2;
+  const weight = c.accuracy > 20 ? .1 : .25;
+  return motion + weight * Math.max(-.9, Math.min(.9, gps-motion));
 }
 
 function gpsOnPoint(pos) {
@@ -301,26 +367,38 @@ function gpsOnPoint(pos) {
   if (time <= GPS.lastFixAt) return;
   const p = {
     lat:c.latitude, lng:c.longitude, accuracy:c.accuracy || null,
-    speed:Number.isFinite(c.speed) && c.speed >= 0 &&
-      (c.speedAccuracy == null || (c.speedAccuracy >= 0 && c.speedAccuracy <= 1.5)) ? c.speed : null,
+    speed:walkVelocity(c),
     at:new Date(time).toISOString()
   };
   const prev = GPS.points.at(-1);
   const gap = prev && time - GPS.lastFixAt > GPS_GAP_MS;
+  const walking = Number.isFinite(c.motionSpeed) && c.motionSpeed > 0 && c.motionSpeed <= 5.5;
+  GPS.motionState = c.motionSpeed === 0 ? 'still' : walking ? 'walking' : null;
+  if (GPS.breakSegment || gap || !prev) GPS.stillAt = 0;
   if (!prev || GPS.breakSegment || gap) {
     p.segmentStart = !!prev;
+    p.resumed = !!prev && !!GPS.breakSegment;
     GPS.breakSegment = false;
   } else {
     const step = haversineM(prev,p);
     const seconds = (time - Date.parse(prev.at))/1000;
+    if (GPS.motionState === 'still') {
+      GPS.stillAt = GPS.lastFixAt = time;
+      GPS.lastStationary = {...prev,speed:0,at:p.at};
+      GPS.error = null;
+      return;
+    }
+    // Only the time since we last confirmed a stop can support movement.
+    const movingSeconds = GPS.stillAt ? (time - GPS.stillAt)/1000 : seconds;
+    if (!walking && GPS.stillAt && step > Math.max(5, movingSeconds * MAX_INFERRED_MPS)) return;
+    if (walking && step > Math.max(4,(c.motionSpeed + 1.0)*movingSeconds + 1)) return;
     if (seconds <= 0) return;
     // Isolated teleports should not add distance or turn a walk into a sprint.
     if (step > Math.max(5, seconds * (p.speed == null ? MAX_INFERRED_MPS : 8))) return;
     const precision = Math.max(p.accuracy || 12, prev.accuracy || 12);
-    // A stationary phone can wander several metres even with a good accuracy estimate.
-    // Use only reliable native velocity to suppress it. Never shift the anchor to a drifting fix.
-    const reliable = Number.isFinite(c.speedAccuracy) && c.speedAccuracy >= 0 && c.speedAccuracy <= 0.5 && p.speed != null;
-    if (reliable && p.speed < 0.18) {
+    const reliable = Number.isFinite(c.speedAccuracy) && c.speedAccuracy >= 0 && c.speedAccuracy <= 0.5 && Number.isFinite(c.speed) && c.speed >= 0;
+    if (reliable && !walking && p.speed < 0.18) {
+      GPS.stillAt = time;
       GPS.lastStationary = {...prev, speed:0, at:p.at};
       GPS.lastFixAt = time;
       return;
@@ -336,11 +414,12 @@ function gpsOnPoint(pos) {
     }
     // Resume from the last actual stationary fix after a long sniff stop.
     if (seconds * 1000 > GPS_GAP_MS && GPS.lastStationary) {
-      GPS.points.push({...GPS.lastStationary,segmentStart:true});
+      GPS.points.push({...GPS.lastStationary,segmentStart:true,resumed:false});
       GPS.distanceM += haversineM(GPS.lastStationary,p);
     } else GPS.distanceM += step;
   }
   GPS.lastStationary = null;
+  GPS.stillAt = 0;
   GPS.lastFixAt = time;
   GPS.points.push(p);
   GPS.error = null;
@@ -392,7 +471,8 @@ async function loadTrackPoints(trackId) {
     for (const p of data) {
       const prev = points.at(-1);
       points.push({seq:p.seq,lat:p.lat,lng:p.lng,at:p.at,accuracy:p.accuracy_m,
-        speed:p.speed_mps,segmentStart:!!prev && p.seq !== prev.seq+1});
+        speed:p.speed_mps,segmentStart:!!prev && p.seq !== prev.seq+1,
+        resumed:!!prev && p.seq === prev.seq+3});
     }
     if (data.length < 500) break;
   }

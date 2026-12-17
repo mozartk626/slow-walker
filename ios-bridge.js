@@ -44,6 +44,8 @@ window.nativeWalk = (() => {
     GPS.error = null;
     GPS.resumedAt = Date.now();
     GPS.lastFixAt = 0;
+    GPS.stillAt = 0;
+    GPS.motionState = null;
     GPS.breakSegment = true;
     GPS.lastStationary = null;
     gpsOnUpdate();
