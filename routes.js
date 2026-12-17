@@ -276,5 +276,6 @@ function homeDistText(r) {
   if (!routeOrigin()) return null;
   const km = routeHomeKm(r);
   if (km == null) return null;
+  if (english()) return `${km.toFixed(1)} km away`;
   return `距${routeOrigin() === HERE ? "当前位置" : "出发地"}约 ${km.toFixed(1)} km`;
 }

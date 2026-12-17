@@ -22,6 +22,11 @@ const fs=require('node:fs');
     };
     await page.goto('https://walk.test/index.html');
     await page.fill('#ob-name','Adagio');
+    await page.click('[data-ob-language]');
+    assert.equal(await page.inputValue('#ob-name'),'Adagio');
+    assert.equal(await page.innerText('[data-ob-next]'),'Let’s walk');
+    await capture('welcome-en');
+    await page.click('[data-ob-language]');
     await page.click('[data-ob-next]');
     await page.evaluate(()=>{
       const original=bayScene;
@@ -34,12 +39,22 @@ const fs=require('node:fs');
     });
     assert(await page.evaluate(()=>dailyWalkNote(new Date(2026,11,17,23))===dailyWalkNote(new Date(2026,11,17,1)) &&
       new Set(Array.from({length:31},(_,i)=>dailyWalkNote(new Date(2026,11,17+i)))).size===31));
+    const settings=async()=>{
+      await page.click('[data-tab=profile]');
+      await page.click('[data-scenes]');
+    };
+    const save=async()=>{
+      await page.click('.scene-panel [value=save]');
+      await page.waitForSelector('.scene-panel',{state:'detached'});
+      await page.click('[data-tab=today]');
+    };
+    assert.equal(await page.locator('[data-scenes],.routes').count(),0);
     const layouts={};
     for(const id of ['illustration','photo','quiet']){
-      await page.click('[data-scenes]');
+      await settings();
       if(id==='illustration')await capture('picker');
       await page.check('[name=scene][value='+id+']');
-      await page.click('.scene-panel [value=save]');
+      await save();
       await page.waitForSelector('.bay.'+id);
       await page.locator('.bay-art').evaluate(img=>img.decode());
       assert.match(await page.innerText('#wx'),/Marine Parade/);
@@ -48,11 +63,38 @@ const fs=require('node:fs');
       if(process.env.PREVIEW)layouts[id]=await page.evaluate(()=>document.querySelector('.bay').outerHTML);
     }
     if(process.env.PREVIEW)fs.writeFileSync(path.join(process.env.PREVIEW,'layouts.json'),JSON.stringify({layouts,...await page.evaluate(()=>({notes:walkNotes,header:document.querySelector('.topbar').outerHTML,nav:document.querySelector('.tabbar').outerHTML}))}));
+    await settings();
+    await page.check('[name=language][value=en]');
+    await save();
+    assert.equal(await page.innerText('.walk-launch'),'Walk');
+    assert.match(await page.innerText('.walk-together'),/With Adagio/);
+    assert.doesNotMatch(await page.innerText('body'),/[一-龥]/);
+    await capture('english');
+    await page.click('[data-tab=profile]');
+    await capture('profile-en');
+    assert.doesNotMatch(await page.innerText('#main'),/[一-龥]/);
+    await page.click('.walk-launch');
+    for(const [width,height] of [[320,568],[375,667],[393,852]]) {
+      await page.setViewportSize({width,height});
+      assert(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight && document.documentElement.scrollWidth<=innerWidth));
+    }
+    await page.click('[data-tab=explore]');
+    await capture('routes-en');
+    assert.doesNotMatch(await page.innerText('body'),/[一-龥]/);
+    await page.click('.rcard');
+    await capture('detail-en');
+    assert.doesNotMatch(await page.innerText('#sheet'),/[一-龥]/);
     await page.reload();
     await page.waitForSelector('.bay.quiet');
-    await page.click('[data-scenes]');
+    assert.equal(await page.getAttribute('html','lang'),'en');
+    await settings();
+    await page.check('[name=language][value=zh]');
     await page.uncheck('[name=notes]');
-    await page.click('.scene-panel [value=save]');
+    await save();
+    assert.equal(await page.innerText('.walk-launch'),'随便走走');
+    await page.click('[data-tab=profile]');
+    await capture('profile');
+    await page.click('[data-tab=today]');
     await page.waitForSelector('.bay:not(:has(.daily-note))');
     await page.reload();
     await page.waitForSelector('.bay.quiet');

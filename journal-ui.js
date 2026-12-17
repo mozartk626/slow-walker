@@ -14,8 +14,8 @@ function openLogWalk(routeId) {
   sheet.innerHTML = `
   <div class="sheet-inner">
     <div class="sheet-head">
-      <button class="back" data-close aria-label="返回">${icon('back')}</button>
-      <p class="sheet-title">记一笔</p>
+      <button class="back" data-close aria-label="${uiText('返回')}">${icon('back')}</button>
+      <p class="sheet-title">${uiText('记一笔')}</p>
       <span style="width:34px"></span>
     </div>
 
@@ -174,23 +174,23 @@ function openHomePicker() {
   dialog.id = 'home-picker';
   dialog.setAttribute('aria-labelledby','home-title');
   dialog.innerHTML = `
-    <div class="ob-tools"><b>常用出发地</b><button data-dismiss autofocus>${HOME.configured ? '取消' : '暂时跳过'}</button></div>
-    <h2 id="home-title">你们平时从哪里出发？</h2>
-    <p>输入新加坡六位邮编，推荐家附近的路线。无需楼层或单元号。</p>
+    <div class="ob-tools"><b>${uiText('常用出发地')}</b><button data-dismiss autofocus>${HOME.configured ? uiText('取消') : uiText('暂时跳过')}</button></div>
+    <h2 id="home-title">${uiText('你们平时从哪里出发？')}</h2>
+    <p>${uiText('输入新加坡六位邮编，推荐家附近的路线。无需楼层或单元号。')}</p>
     <div class="home-modes">
-      <button data-mode="postal" aria-pressed="true">邮编</button>
-      <button data-mode="area" aria-pressed="false">街区 / 地铁站</button>
+      <button data-mode="postal" aria-pressed="true">${uiText('邮编')}</button>
+      <button data-mode="area" aria-pressed="false">${uiText('街区 / 地铁站')}</button>
     </div>
     <form class="ob-home-search">
       <input type="search" autocomplete="off" required>
-      <button type="submit">查找</button>
+      <button type="submit">${uiText('查找')}</button>
     </form>
     <p class="ob-home-tip" data-hint></p>
     <div class="ob-home-results" aria-live="polite"></div>
-    <button data-home-gps>◎ 使用当前位置</button>
-    <p class="ob-home-tip">确认后，出发地坐标和区域名保存在这台设备上。首页只显示区域名。</p>
-    <p class="ob-home-tip postal-credit">邮编来自 <a href="https://github.com/faezlatiff/SingaporePostalToLatLong" target="_blank" rel="noopener">OneMap 公开快照（2023 年 7 月）</a> · <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">开放数据许可</a></p>
-    ${HOME.configured ? '<button data-remove-home>清除常用出发地</button>' : ''}`;
+    <button data-home-gps>${uiText('◎ 使用当前位置')}</button>
+    <p class="ob-home-tip">${uiText('确认后，出发地坐标和区域名保存在这台设备上。首页只显示区域名。')}</p>
+    <p class="ob-home-tip postal-credit">${uiText('邮编来自')} <a href="https://github.com/faezlatiff/SingaporePostalToLatLong" target="_blank" rel="noopener">${uiText('OneMap 公开快照（2023 年 7 月）')}</a> · <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">${uiText('开放数据许可')}</a></p>
+    ${HOME.configured ? `<button data-remove-home>${uiText('清除常用出发地')}</button>` : ''}`;
   document.body.appendChild(dialog);
   const input = $('input',dialog);
   const results = $('.ob-home-results',dialog);
@@ -233,9 +233,9 @@ function openHomePicker() {
     input.value = '';
     input.inputMode = postal ? 'numeric' : 'search';
     input.maxLength = 90;
-    input.placeholder = postal ? '例如 200640' : '如 Punggol 或 Orchard MRT';
-    input.setAttribute('aria-label',postal ? '新加坡六位邮编' : '街区或地铁站');
-    hint.textContent = postal ? '在本机匹配邮编，不上传邮编。' : '可直接选区。点击查找会将地名发给 OpenStreetMap。';
+    input.placeholder = postal ? uiText('例如 200640') : uiText('如 Punggol 或 Orchard MRT');
+    input.setAttribute('aria-label',postal ? uiText('新加坡六位邮编') : uiText('街区或地铁站'));
+    hint.textContent = postal ? uiText('在本机匹配邮编，不上传邮编。') : uiText('可直接选区。点击查找会将地名发给 OpenStreetMap。');
     if (postal) results.replaceChildren();
     else display(HOME_AREAS);
     results.scrollTop = 0;
@@ -243,26 +243,26 @@ function openHomePicker() {
   $$('[data-mode]',dialog).forEach(b => b.onclick = () => switchMode(b.dataset.mode === 'postal'));
   function confirmPoint(lat,lng,detail) {
     if (!(lat > 1.1 && lat < 1.5 && lng > 103.55 && lng < 104.15)) {
-      results.textContent = '位置超出新加坡服务范围，请改用邮编或街区。';
+      results.textContent = uiText('位置超出新加坡服务范围，请改用邮编或街区。');
       return;
     }
     const label = nearestArea(lat,lng);
     results.innerHTML = `<div class="home-match"><strong>${escapeHTML(detail)}</strong>
       <small>常用出发地区域 · ${escapeHTML(label)}</small>
-      <button data-confirm-home>设为常用出发地</button></div>`;
+      <button data-confirm-home>${uiText('设为常用出发地')}</button></div>`;
     $('[data-confirm-home]',results).onclick = () => choose([label, lat, lng]);
   }
   $('[data-home-gps]',dialog).onclick = () => {
     const current = ++request;
     const failure = () => {
-      if (valid() && current === request) results.textContent = '无法定位，请检查定位权限或改用邮编和街区。';
+      if (valid() && current === request) results.textContent = uiText('无法定位，请检查定位权限或改用邮编和街区。');
     };
     if (!navigator.geolocation) return failure();
-    results.textContent = '正在定位…';
+    results.textContent = uiText('正在定位…');
     navigator.geolocation.getCurrentPosition(({coords}) => {
       if (!valid() || current !== request) return;
       const accuracy = coords.accuracy ? ` · 精度约 ${Math.ceil(coords.accuracy)} 米` : '';
-      confirmPoint(coords.latitude,coords.longitude,'当前位置'+accuracy);
+      confirmPoint(coords.latitude,coords.longitude,uiText('当前位置')+accuracy);
     },failure,{enableHighAccuracy:true,timeout:10000,maximumAge:0});
   };
   input.oninput = () => {
@@ -277,33 +277,33 @@ function openHomePicker() {
     const current = ++request;
     if (postal) {
       if (!/^\d{6}$/.test(query)) {
-        results.textContent = '请输入完整的六位数字，包括开头的 0。';
+        results.textContent = uiText('请输入完整的六位数字，包括开头的 0。');
         return;
       }
-      results.textContent = '正在匹配邮编…';
+      results.textContent = uiText('正在匹配邮编…');
       try {
         const point = await lookupPostal(query);
         if (!valid() || current !== request) return;
         if (!point) {
-          results.textContent = '没有收录这个邮编。请核对数字，或改用当前位置、街区。';
+          results.textContent = uiText('没有收录这个邮编。请核对数字，或改用当前位置、街区。');
           return;
         }
         confirmPoint(point.lat,point.lng,point.road || '新加坡 ' + query);
       } catch {
-        if (valid() && current === request) results.textContent = '邮编表加载失败，请重试或选择街区。';
+        if (valid() && current === request) results.textContent = uiText('邮编表加载失败，请重试或选择街区。');
       }
       return;
     }
     if (/\d{6}/.test(query) || /^[\d\s-]+$/.test(query)) {
       switchMode(true);
       input.value = query;
-      results.textContent = '请在邮编栏输入六位数字，再点查找。';
+      results.textContent = uiText('请在邮编栏输入六位数字，再点查找。');
       return;
     }
     if (query.length < 2) return input.oninput();
     const exact = HOME_AREAS.filter(([name]) => name.toLowerCase() === query.toLowerCase());
     if (exact.length) return display(exact);
-    results.textContent = '正在查找…';
+    results.textContent = uiText('正在查找…');
     try {
       const res = await fetch('https://nominatim.openstreetmap.org/search?format=json&countrycodes=sg&limit=6&q=' + encodeURIComponent(query));
       const rows = await res.json();
@@ -311,7 +311,7 @@ function openHomePicker() {
       display(rows.map(r => [r.display_name.split(',').slice(0,2).join(' · '), Number(r.lat), Number(r.lon)])
         .filter(([,lat,lng]) => Number.isFinite(lat) && Number.isFinite(lng)));
     } catch {
-      if (valid() && current === request) results.textContent = '搜索暂时不可用，清空输入即可从街区列表选择。';
+      if (valid() && current === request) results.textContent = uiText('搜索暂时不可用，清空输入即可从街区列表选择。');
     }
   };
   switchMode(true);
@@ -327,25 +327,25 @@ function renderProfile() {
 
   const avatar = photoURL(p.dog_photo_path);
   const person = walkerName();
-  const dog = p.dog_name || localDogName() || '我的狗狗';
-  const accountLabel = signedIn ? '账号与同步' : account.status === 'pending' ? '确认邮箱' : '登录';
+  const dog = p.dog_name || localDogName() || uiText('我的狗狗');
+  const accountLabel = signedIn ? uiText('账号与同步') : account.status === 'pending' ? uiText('确认邮箱') : uiText('登录');
 
   return `
   <div class="walk-intro profile-head">
-    <h1>我的</h1>
+    <h1>${uiText('我的')}</h1>
     <button data-account>${accountLabel} ›</button>
   </div>
   <div class="section">
     <div class="dog-card">
-      <button class="dog-photo" data-dog-photo aria-label="更换狗狗照片">
+      <button class="dog-photo" data-dog-photo aria-label="${uiText('更换狗狗照片')}">
         ${avatar ? `<img src="${avatar}" alt="${pronoun}的照片" style="object-position:center 25%">` : `
           <div class="photo-empty">
             ${icon('paw')}
-            <span>${signedIn ? '添加照片' : '登录加照片'}</span>
+            <span>${signedIn ? uiText('添加照片') : uiText('登录加照片')}</span>
           </div>`}
       </button>
       <div class="dog-meta">
-        <p class="dog-name">${escapeHTML(person || '我')} <i>&amp;</i> ${escapeHTML(dog)}</p>
+        <p class="dog-name">${escapeHTML(person || uiText('我'))} <i>&amp;</i> ${escapeHTML(dog)}</p>
         ${p.dog_breed ? `<p class="dog-sub">${escapeHTML(p.dog_breed)}</p>` : ''}
         ${p.bio ? `<p class="dog-bio">${escapeHTML(p.bio)}</p>` : ''}
       </div>
@@ -354,69 +354,72 @@ function renderProfile() {
   </div>
 
   <div class="journal-actions">
-    <button data-preferences>散步偏好</button>
-    <button data-settings>资料与出发地</button>
+    <button data-preferences>${uiText('散步偏好')}</button>
+    <button data-settings>${uiText('资料与出发地')}</button>
   </div>
+  <button class="display-settings" data-scenes aria-haspopup="dialog">
+    <img src="${homeScene()[3]}" alt=""><span><strong>${uiText('显示设置')}</strong><small>${uiText(homeScene()[1])} · ${english()?'English':'简体中文'}</small></span> ›
+  </button>
   ${st.count ? `<div class="walk-stats">
-    <span><strong>${st.count}</strong>次散步</span>
-    <span><strong>${st.totalMin}</strong>分钟</span>
-    <span><strong>${st.dayCount}</strong>天同行</span>
+    <span><strong>${st.count}</strong>${uiText('次散步')}</span>
+    <span><strong>${st.totalMin}</strong>${uiText('分钟')}</span>
+    <span><strong>${st.dayCount}</strong>${uiText('天同行')}</span>
   </div>` : ''}
   ${renderJournal()}
   <details class="settings" id="settings">
-    <summary>资料与出发地</summary>
+    <summary>${uiText('资料与出发地')}</summary>
   <div class="section">
     <label class="field">
-      <span>我的昵称（选填）</span>
-      <input id="p-display-name" maxlength="36" autocomplete="nickname" value="${escapeHTML(person)}" placeholder="怎么称呼你？">
+      <span>${uiText('我的昵称（选填）')}</span>
+      <input id="p-display-name" maxlength="36" autocomplete="nickname" value="${escapeHTML(person)}" placeholder="${uiText('怎么称呼你？')}">
     </label>
-    <h3>狗狗资料</h3>
+    <h3>${uiText('狗狗资料')}</h3>
     <div class="form-grid">
       <label class="field">
-        <span>狗狗的名字</span>
-        <input maxlength="36" id="p-dog-name" type="text" value="${escapeHTML(p.dog_name || walkStorage.getItem('walk:dog_name') || '')}" placeholder="它叫什么">
+        <span>${uiText('狗狗的名字')}</span>
+        <input maxlength="36" id="p-dog-name" type="text" value="${escapeHTML(p.dog_name || walkStorage.getItem('walk:dog_name') || '')}" placeholder="${uiText('它叫什么')}">
       </label>
       <label class="field">
-        <span>品种</span>
-        <input id="p-dog-breed" type="text" value="${escapeHTML(p.dog_breed || walkStorage.getItem('walk:dog_breed') || '')}" placeholder="例如 中型混种">
+        <span>${uiText('品种')}</span>
+        <input id="p-dog-breed" type="text" value="${escapeHTML(p.dog_breed || walkStorage.getItem('walk:dog_breed') || '')}" placeholder="${uiText('例如 中型混种')}">
       </label>
       <label class="field">
-        <span>体重 (kg)</span>
-        <input id="p-dog-weight" type="number" inputmode="numeric" value="${p.dog_weight || walkStorage.getItem('walk:dog_weight') || ''}" placeholder="选填">
+        <span>${uiText('体重 (kg)')}</span>
+        <input id="p-dog-weight" type="number" inputmode="numeric" value="${p.dog_weight || walkStorage.getItem('walk:dog_weight') || ''}" placeholder="${uiText('选填')}">
       </label>
       <label class="field">
-        <span>生日</span>
+        <span>${uiText('生日')}</span>
         <input id="p-dog-birth" type="date" value="${toDateInput(p.dog_birth || walkStorage.getItem('walk:dog_birth'))}">
         <small id="p-dog-age" style="display:block;margin-top:6px;font-size:12px;color:var(--ink-2)">${ageLabel(p.dog_birth || walkStorage.getItem('walk:dog_birth'))}</small>
       </label>
     </div>
     <div class="field">
-      <span>性别（影响 App 里的称呼）</span>
+      <span>${uiText('性别（影响 App 里的称呼）')}</span>
       <div class="chip-row" id="p-dog-sex-row">
-        <button type="button" class="chip ${(p.dog_sex === 'female' || (!p.dog_sex && walkStorage.getItem('walk:dog_sex') === 'female')) ? 'on' : ''}" data-sex="female">女孩（她）</button>
-        <button type="button" class="chip ${(p.dog_sex === 'male' || (!p.dog_sex && walkStorage.getItem('walk:dog_sex') === 'male')) ? 'on' : ''}" data-sex="male">男孩（他）</button>
-        <button type="button" class="chip ${(p.dog_sex === 'other' || (!p.dog_sex && walkStorage.getItem('walk:dog_sex') !== 'female' && walkStorage.getItem('walk:dog_sex') !== 'male')) ? 'on' : ''}" data-sex="other">它</button>
+        <button type="button" class="chip ${(p.dog_sex === 'female' || (!p.dog_sex && walkStorage.getItem('walk:dog_sex') === 'female')) ? 'on' : ''}" data-sex="female">${uiText('女孩（她）')}</button>
+        <button type="button" class="chip ${(p.dog_sex === 'male' || (!p.dog_sex && walkStorage.getItem('walk:dog_sex') === 'male')) ? 'on' : ''}" data-sex="male">${uiText('男孩（他）')}</button>
+        <button type="button" class="chip ${(p.dog_sex === 'other' || (!p.dog_sex && walkStorage.getItem('walk:dog_sex') !== 'female' && walkStorage.getItem('walk:dog_sex') !== 'male')) ? 'on' : ''}" data-sex="other">${uiText('它')}</button>
       </div>
     </div>
     <label class="field">
-      <span>一句介绍</span>
+      <span>${uiText('一句介绍')}</span>
       <textarea id="p-bio" class="note-input" rows="2"
-        placeholder="它喜欢什么，怕什么">${escapeHTML(p.bio || walkStorage.getItem('walk:dog_bio') || '')}</textarea>
+        placeholder="${uiText('它喜欢什么，怕什么')}">${escapeHTML(p.bio || walkStorage.getItem('walk:dog_bio') || '')}</textarea>
     </label>
     <p class="auth-err" id="prof-err" role="alert"></p>
-    <button class="btn primary full" data-save-profile>保存</button>
+    <button class="btn primary full" data-save-profile>${uiText('保存')}</button>
   </div>
 
   <div class="section">
-    <h3>常用出发地</h3>
-    <p style="margin:0 0 10px;font-size:13px;color:var(--ink-2)">可切换到家附近找路线。无法定位时，天气和路线也会用这个地址。</p>
+    <h3>${uiText('常用出发地')}</h3>
+    <p style="margin:0 0 10px;font-size:13px;color:var(--ink-2)">${uiText('可切换到家附近找路线。无法定位时，天气和路线也会用这个地址。')}</p>
     <div class="ob-home-box">
       <div class="ob-home-state">
         <span class="ob-home-dot ok"></span>
-        <span id="p-home-label">${escapeHTML(walkStorage.getItem('walk:home') || '尚未设置，正在浏览全岛路线')}</span>
+        <span id="p-home-label">${escapeHTML(walkStorage.getItem('walk:home') || uiText('尚未设置，正在浏览全岛路线'))}</span>
       </div>
       <div class="ob-home-actions">
-        <button type="button" class="ob-home-change" data-edit-home>改一下位置</button>
+        <button type="button" class="ob-home-change" data-edit-home>${uiText('改一下位置')}</button>
       </div>
     </div>
   </div>
@@ -424,12 +427,13 @@ function renderProfile() {
   </details>
   ${signedIn ? '' : `
   <div class="section">
-    <div class="note-box info">${icon('info')}<span>访客记录、照片和偏好只保存在此浏览器。登录后使用独立空间，退出后可再看访客记录。</span></div>
+    <div class="note-box info">${icon('info')}<span>${uiText('访客记录、照片和偏好只保存在此浏览器。登录后使用独立空间，退出后可再看访客记录。')}</span></div>
   </div>`}
   `;
 }
 
 function bindProfile() {
+  $('[data-scenes]').onclick = chooseScene;
   $('[data-settings]').onclick = () => {
     $('#settings').open = true;
     $('#settings').scrollIntoView({ block: 'start' });
@@ -510,7 +514,7 @@ function bindProfile() {
         } catch {}
         journal.profile = patch;
         saveBtn.textContent = '已保存（本机）';
-        setTimeout(() => { saveBtn.textContent = '保存'; saveBtn.disabled = false; }, 1200);
+        setTimeout(() => { saveBtn.textContent = uiText('保存'); saveBtn.disabled = false; }, 1200);
         render();
         return;
       }
@@ -533,12 +537,12 @@ function bindProfile() {
         walkStorage.setItem('walk:dog_sex', patch.dog_sex);
       } catch {}
       saveBtn.textContent = '已保存';
-      setTimeout(() => { saveBtn.textContent = '保存'; saveBtn.disabled = false; }, 1200);
+      setTimeout(() => { saveBtn.textContent = uiText('保存'); saveBtn.disabled = false; }, 1200);
       render();
     } catch (e) {
       err.textContent = String((e && e.message) || e);
       saveBtn.disabled = false;
-      saveBtn.textContent = '保存';
+      saveBtn.textContent = uiText('保存');
     }
   };
 
@@ -557,7 +561,7 @@ function openAddSpot(routeId) {
   sheet.innerHTML = `
   <div class="sheet-inner">
     <div class="sheet-head">
-      <button class="back" data-close aria-label="返回">${icon('back')}</button>
+      <button class="back" data-close aria-label="${uiText('返回')}">${icon('back')}</button>
       <p class="sheet-title">标记一个地方</p>
       <span style="width:34px"></span>
     </div>

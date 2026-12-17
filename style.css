@@ -1728,6 +1728,8 @@ small { font-size: 11.5px; }
 .ob-step { min-height: 100svh; }
 .ob-welcome .ob-art { height: auto; aspect-ratio: 1; width: 100%; border-radius: 0 0 32px 32px; }
 .ob-welcome .ob-body { padding-top: 22px; gap: 12px; flex: 1; justify-content: center; }
+.welcome-heading {display:flex;align-items:center;width:100%}
+[data-ob-language] {margin-left:auto;min-height:44px;border:0;background:none;font:600 14px var(--font);color:var(--forest);cursor:pointer}
 .ob-logo { gap: 6px; color: var(--forest); }
 .ob-title { line-height: 1.3; font-weight: 600; font-size: clamp(24px, 7vw, 30px); color: var(--forest); overflow-wrap: anywhere; }
 .ob-skip { min-height: 44px; color: var(--ink-2); }
@@ -1745,10 +1747,10 @@ small { font-size: 11.5px; }
 }
 
 .first-walk {
-  margin: 22px 20px 0; padding: 32px 16px; text-align: center;
+  margin: 22px 20px 0; padding: 20px 16px; text-align: center;
   background: var(--mint-paper); border-radius: 24px;
 }
-.first-walk img { width: 65%; max-width: 210px; }
+.first-walk img { width: 48%; max-width: 135px; }
 .first-walk h2 { margin: 18px 0 8px; color: var(--forest); }
 .first-walk p { color: var(--ink-2); font-size: 14px; line-height: 1.7; }
 .first-walk button { padding-inline: 28px; border-radius: 30px; }
@@ -1865,7 +1867,9 @@ body:has(dialog[open]) { overflow: hidden; }
   background:transparent; border:0; font: 600 13px var(--font);
   color: var(--forest); min-height: 40px; cursor:pointer;
 }
-.home-line { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:0; text-align:left; }
+#main > .hero-card {margin:16px 20px}
+#main > .more-toggle {display:block;margin:14px auto}
+.home-line { margin:4px 20px 0;width:calc(100% - 40px);display:flex; align-items:center; justify-content:space-between; gap:12px; padding:0; text-align:left; }
 .home-line span { flex:none; color:var(--ink-2); }
 .home-prompt { width:100%; min-height:34px; }
 .range-tabs { display:flex; margin:14px 20px 0; background:var(--surface); border:1px solid var(--line); padding:4px; border-radius:18px; }
@@ -2015,7 +2019,7 @@ body:not(.at-home) .brand::before {content:"‹";font:26px/1 sans-serif}
 
 .walk-launch svg {display:none}
 .walk-launch[data-action=start] svg:first-child,
-.walk-launch:is([data-action=home],[data-action=top]) .go-home,
+.walk-launch[data-action=home] .go-home,
 .walk-launch:is([data-action=live],[data-action=paused]) .go-live {display:block}
 .walk-launch svg:not(:first-child) {transform:none;width:30px}
 .walk-launch[data-action=live] {background:linear-gradient(155deg,#22976c,#075b48)}
@@ -2027,8 +2031,20 @@ body:not(.at-home) .brand::before {content:"‹";font:26px/1 sans-serif}
 }
 
 /* Home artwork and local preferences */
-[data-scenes] {display:none}
-.at-home [data-scenes] {display:grid;place-items:center;width:44px;height:44px;border:1px solid #ffffff8a;border-radius:50%;background:#fff8;color:#144f45;cursor:pointer}
+.at-home .shell {padding-bottom:0;min-height:0;height:100vh;height:100dvh}
+.at-home #main {height:100%}
+.at-home .walk-invite.bay {height:calc(100% - 70px - env(safe-area-inset-bottom));min-height:410px}
+.display-settings {display:flex;align-items:center;gap:14px;text-align:left;width:calc(100% - 40px);padding:12px;margin:12px 20px 20px;border-radius:18px;background:var(--surface-2);border:1px solid var(--line);color:inherit;font:inherit;cursor:pointer}
+.display-settings img {width:48px;height:48px;object-fit:cover;border-radius:12px}
+.display-settings span {flex:1}
+.display-settings small {display:block;color:var(--ink-2);margin-top:4px}
+.scene-panel h3 {margin-top:20px}
+.scene-panel .language {border:0;padding:0;margin:0;display:flex;gap:8px}
+.language legend,.scene-panel h3 {font-size:14px;font-weight:700;margin-bottom:8px}
+.language label {border:1px solid var(--line);flex:1;display:flex;align-items:center;justify-content:center;gap:6px;border-radius:14px;min-height:46px}
+.language label:has(:checked) {border-color:var(--forest);background:var(--mint-paper);color:var(--forest)}
+:lang(en) .bay .daily-note {font-size:clamp(19px,5.6vw,26px);letter-spacing:0;line-height:1.28}
+:lang(en) .walk-launch span {font-size:13px;letter-spacing:0}
 .walk-together {margin:0 0 7px;font-weight:700;font-size:13px;letter-spacing:.055em}
 .walk-together span {display:inline-block;vertical-align:bottom;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:55%}
 .bay .daily-note {font:600 clamp(21px,6.2vw,28px)/1.44 "Songti SC","Noto Serif CJK SC",serif;letter-spacing:.02em}

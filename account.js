@@ -361,8 +361,8 @@ function openAuth(mode) {
   sheet.innerHTML = `
   <div class="sheet-inner">
     <div class="sheet-head">
-      <button class="back" data-close aria-label="返回">${icon('back')}</button>
-      <p class="sheet-title">${signedIn ? '账号' : pending ? '等确认' : authMode === 'signup' ? '注册' : '登录'}</p>
+      <button class="back" data-close aria-label="${uiText('返回')}">${icon('back')}</button>
+      <p class="sheet-title">${signedIn ? uiText('账号与同步') : pending ? uiText('确认邮箱') : authMode === 'signup' ? uiText('注册') : uiText('登录')}</p>
       <span style="width:34px"></span>
     </div>
     ${signedIn ? authProfileHTML() : pending ? authPendingHTML() : authFormHTML(offline)}
@@ -426,12 +426,12 @@ function openAuth(mode) {
       const m = String((e && e.message) || e);
       if (err) err.textContent = /没有完成|closed|取消/i.test(m) ? '' : friendlyAuthError(e);
       gmailBtn.disabled = false;
-      if (span) span.textContent = old || '用 Google 继续';
+      if (span) span.textContent = old || uiText('用 Google 继续');
     }
   };
 
   const isSignup = authMode === 'signup';
-  const submitLabel = isSignup ? '注册' : '登录';
+  const submitLabel = isSignup ? uiText('注册') : uiText('登录');
   const busyLabel = isSignup ? '注册中…' : '登录中…';
 
   form.onsubmit = async e => {
@@ -505,54 +505,54 @@ function openAuth(mode) {
 /* 注册了但还在等确认时，用存下的邮箱 + 密码再试一次 */
 function authFormHTML(offline) {
   const isSignup = authMode === 'signup';
-  const submitLabel = isSignup ? '注册' : '登录';
+  const submitLabel = isSignup ? uiText('注册') : uiText('登录');
 
   return `
     <div class="detail-hero" style="padding-bottom:12px">
       <h2 style="font-family:var(--serif);font-size:26px;font-weight:400">Slow <i style="color:var(--brick);font-style:italic">Walk</i></h2>
-      <p>登录后可在「我的」里同步轨迹和日记。照片留在本机，访客记录不会自动合并。</p>
+      <p>${english()?'Sign in to sync walks and notes in Profile. Photos stay on this device. Guest walks remain separate.':'登录后可在「我的」里同步轨迹和日记。照片留在本机，访客记录不会自动合并。'}</p>
     </div>
 
     ${offline ? `
     <div class="section">
-      <div class="note-box caution">${icon('alert')}<span><b>云端还没接上。</b>
-      登录暂时不可用。清除浏览器数据会移除本机记录。</span></div>
+      <div class="note-box caution">${icon('alert')}<span><b>${english()?'Cloud unavailable.':'云端还没接上。'}</b>
+      ${english()?'Sign-in unavailable. Clearing browser data removes local walks.':'登录暂时不可用。清除浏览器数据会移除本机记录。'}</span></div>
     </div>` : ''}
 
     <div class="auth-tabs" role="tablist">
       <button type="button" class="auth-tab ${isSignup ? '' : 'on'}" data-mode="signin"
-              role="tab" aria-selected="${!isSignup}" ${offline ? 'disabled' : ''}>登录</button>
+              role="tab" aria-selected="${!isSignup}" ${offline ? 'disabled' : ''}>${uiText('登录')}</button>
       <button type="button" class="auth-tab ${isSignup ? 'on' : ''}" data-mode="signup"
-              role="tab" aria-selected="${isSignup}" ${offline ? 'disabled' : ''}>注册</button>
+              role="tab" aria-selected="${isSignup}" ${offline ? 'disabled' : ''}>${uiText('注册')}</button>
     </div>
 
     <div class="auth-gmail-wrap">
       <button type="button" class="btn gmail full" data-gmail
-              data-label="用 Google 继续" ${offline ? 'disabled' : ''}>
+              data-label="${uiText('用 Google 继续')}" ${offline ? 'disabled' : ''}>
         <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">
           <path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-2.8-.4-4H24v7.6h12.1c-.2 2-1.5 5-4.4 7l6.7 5.2c4-3.7 6.7-9.2 6.7-15.8Z"/>
           <path fill="#34A853" d="M24 46c5.9 0 10.9-2 14.5-5.3l-6.9-5.4c-1.9 1.3-4.4 2.2-7.6 2.2-5.8 0-10.7-3.8-12.5-9.1l-7.2 5.5C8 41.4 15.4 46 24 46Z"/>
           <path fill="#FBBC05" d="M11.5 28.4c-.5-1.4-.7-2.9-.7-4.4s.3-3 .7-4.4l-7.2-5.5C2.8 17 2 20.4 2 24s.8 7 2.3 9.9l7.2-5.5Z"/>
           <path fill="#EA4335" d="M24 10.5c3.3 0 6.2 1.1 8.5 3.3l6.3-6.3C34.9 3.9 29.9 2 24 2 15.4 2 8 6.6 4.3 14.1l7.2 5.5c1.8-5.3 6.7-9.1 12.5-9.1Z"/>
         </svg>
-        <span>用 Google 继续</span>
+        <span>${uiText('用 Google 继续')}</span>
       </button>
       <div id="gsi-fallback" style="display:none;margin-top:10px"></div>
-      <p class="auth-or"><span>或者用邮箱密码</span></p>
+      <p class="auth-or"><span>${uiText('或者用邮箱密码')}</span></p>
     </div>
 
     <form data-auth-form class="auth-form" novalidate>
       <label class="field">
-        <span>邮箱</span>
+        <span>${uiText('邮箱')}</span>
         <input id="auth-email" type="email" inputmode="email" autocomplete="email"
                placeholder="you@example.com" ${offline ? 'disabled' : ''}>
       </label>
 
       <label class="field">
-        <span>密码</span>
+        <span>${uiText('密码')}</span>
         <input id="auth-pw" type="password"
                autocomplete="${isSignup ? 'new-password' : 'current-password'}"
-               placeholder="至少 6 位" ${offline ? 'disabled' : ''}>
+               placeholder="${uiText('至少 6 位')}" ${offline ? 'disabled' : ''}>
         ${isSignup ? '<span class="field-hint">请使用独立密码。</span>' : ''}
       </label>
 
@@ -565,8 +565,8 @@ function authFormHTML(offline) {
 
     <div class="section">
       <div class="note-box info">${icon('info')}<span>${isSignup
-        ? '若收到验证邮件，请先确认邮箱再登录。'
-        : '已经有账号就直接登录。第一次来？点上面的「注册」。'}</span></div>
+        ? english()?'If you receive a verification email, confirm it before signing in.':'若收到验证邮件，请先确认邮箱再登录。'
+        : english()?'New here? Choose Sign up above.':'已经有账号就直接登录。第一次来？点上面的「注册」。'}</span></div>
     </div>`;
 }
 
@@ -579,31 +579,31 @@ function authProfileHTML() {
 
   return `
     <div class="detail-hero">
-      <h2 style="font-family:var(--serif);font-size:26px;font-weight:400">${escapeHTML(walkerName() || '已登录')}</h2>
+      <h2 style="font-family:var(--serif);font-size:26px;font-weight:400">${escapeHTML(walkerName() || uiText('已登录'))}</h2>
       <p>${escapeHTML(u.email || '')}</p>
     </div>
 
     <div class="section">
       <div class="note-box ${synced ? 'info' : 'caution'}">${icon(synced ? 'check' : 'alert')}
-        <span>${synced
+        <span>${english() ? (synced ? 'Walked routes synced'+(last?' · '+last:'') : 'Sync failed. Saved on this device. We’ll try again.') : synced
           ? `已走路线标记已同步${last ? `，最近一次 ${last}` : ''}。`
           : `同步没成功：${account.error || '未知原因'}。记录还在本机，下次会再试。`}</span>
       </div>
     </div>
 
     <div class="section">
-      <h3>账号与同步</h3>
+      <h3>${uiText('账号与同步')}</h3>
       <div class="timeline">
         <div class="tl-item">
-          <p class="tl-name">已走过 ${state.visited.size} 条路线</p>
-          <p class="tl-note">可在「我的」开启自动同步 GPS 轨迹和日记，散步照片仅保存在本机。</p>
+          <p class="tl-name">${english()?`Routes walked · ${state.visited.size}`:`已走过 ${state.visited.size} 条路线`}</p>
+          <p class="tl-note">${english()?'Turn on automatic sync in Profile for GPS tracks and notes. Photos stay on this device.':'可在「我的」开启自动同步 GPS 轨迹和日记，散步照片仅保存在本机。'}</p>
         </div>
       </div>
     </div>
 
     <div class="actions" style="padding-bottom:8px">
-      <button class="btn full" data-done>好</button>
-      <button class="btn ghost full" data-signout>退出登录</button>
+      <button class="btn full" data-done>${uiText('完成')}</button>
+      <button class="btn ghost full" data-signout>${uiText('退出登录')}</button>
     </div>`;
 }
 

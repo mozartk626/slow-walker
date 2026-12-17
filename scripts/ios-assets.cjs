@@ -4,7 +4,7 @@ const path = require('node:path');
 process.chdir(path.resolve(__dirname, '..'));
 const out = 'www';
 fs.mkdirSync(out, {recursive:true});
-const sources = ['style.css','sg-postal.json','art','icons','icon.svg','manifest.webmanifest',
+const sources = ['style.css','language.js','sg-postal.json','art','icons','icon.svg','manifest.webmanifest',
   'account.js','app.js','cloud-config.js','data.js','gps-ui.js','gps.js','journal-ui.js',
   'journal.js','onboarding.js','routes.js','trackstore.js','ios-bridge.js'];
 for (const f of sources) fs.cpSync(f,path.join(out,f),{recursive:true});

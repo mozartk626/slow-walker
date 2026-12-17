@@ -36,45 +36,57 @@ function startOnboarding(edit = false) {
     window.scrollTo(0, 0);
   }
   el.setAttribute('aria-labelledby','ob-title');
-  el.innerHTML = edit ? `
-    <div class="ob-step ob-form">
-      <div class="ob-body">
-        <div class="ob-tools"><button data-ob-back>取消</button><span>散步偏好</span><span></span></div>
-        <img class="ob-dog" src="art/leash.webp" alt="">
-        <h1 class="ob-title" id="ob-title">${name ? escapeHTML(name) + ' ' : '你们'}喜欢怎么散步？</h1>
-        <p class="ob-sub">可以多选。适合你们的路线会排在前面。</p>
-        <div class="preferences">${PREFERENCES.map(([k,label]) => `
-          <button data-pref="${k}" aria-pressed="${prefs.has(k)}">${label}</button>`).join('')}</div>
-        <button class="ob-cta" data-ob-next>保存偏好</button>
-        <p class="ob-caption">偏好保存在这台设备上。</p>
-      </div>
-    </div>` : `
-    <div class="ob-step ob-welcome">
-      <div class="ob-art"><img src="art/welcome.webp" alt="Adagio 和树荫下的小黄蝶"></div>
-      <form class="ob-body">
-        <div class="ob-logo"><img class="brand-mark" src="icon.svg?v=walk1" width="32" height="32" alt="">Slow <i>Walk</i></div>
-        <h1 class="ob-title" id="ob-title"><label for="ob-name">你的狗狗叫什么？</label></h1>
-        <input class="dog-input" id="ob-name" maxlength="36" value="${escapeHTML(name)}" placeholder="狗狗的名字（选填）" autocomplete="off" enterkeyhint="done">
-        <button type="submit" class="ob-cta" data-ob-next>一起去走走</button>
-        <button type="button" class="ob-skip" data-ob-skip>先跳过</button>
-      </form>
-    </div>`;
-  if (edit) {
-    el.querySelectorAll('[data-pref]').forEach(b => b.onclick = () => {
-      const k = b.dataset.pref;
-      prefs.has(k) ? prefs.delete(k) : prefs.add(k);
-      b.setAttribute('aria-pressed', String(prefs.has(k)));
-    });
-    el.querySelector('[data-ob-back]').onclick = () => finish(false);
-    el.querySelector('[data-ob-next]').onclick = () => finish(true);
-  } else {
-    el.querySelector('form').onsubmit = e => {
-      e.preventDefault();
-      name = el.querySelector('#ob-name').value.trim();
-      finish(true);
-    };
-    el.querySelector('[data-ob-skip]').onclick = () => finish(false);
+  function draw() {
+    el.innerHTML = edit ? `
+      <div class="ob-step ob-form">
+        <div class="ob-body">
+          <div class="ob-tools"><button data-ob-back>${uiText('取消')}</button><span>${uiText('散步偏好')}</span><span></span></div>
+          <img class="ob-dog" src="art/leash.webp" alt="">
+          <h1 class="ob-title" id="ob-title">${english() ? 'How do you like to walk?' : `${name ? escapeHTML(name) + ' ' : '你们'}喜欢怎么散步？`}</h1>
+          <p class="ob-sub">${uiText('可以多选。适合你们的路线会排在前面。')}</p>
+          <div class="preferences">${PREFERENCES.map(([k,label]) => `
+            <button data-pref="${k}" aria-pressed="${prefs.has(k)}">${uiText(label)}</button>`).join('')}</div>
+          <button class="ob-cta" data-ob-next>${uiText('保存偏好')}</button>
+          <p class="ob-caption">${uiText('偏好保存在这台设备上。')}</p>
+        </div>
+      </div>` : `
+      <div class="ob-step ob-welcome">
+        <div class="ob-art"><img src="art/welcome.webp" alt="Adagio 和树荫下的小黄蝶"></div>
+        <form class="ob-body">
+          <div class="welcome-heading">
+            <div class="ob-logo"><img class="brand-mark" src="icon.svg?v=walk1" width="32" height="32" alt="">Slow <i>Walk</i></div>
+            <button type="button" data-ob-language>${english()?'简体中文':'English'}</button>
+          </div>
+          <h1 class="ob-title" id="ob-title"><label for="ob-name">${uiText('你的狗狗叫什么？')}</label></h1>
+          <input class="dog-input" id="ob-name" maxlength="36" value="${escapeHTML(name)}" placeholder="${uiText('狗狗的名字（选填）')}" autocomplete="off" enterkeyhint="done">
+          <button type="submit" class="ob-cta" data-ob-next>${uiText('一起去走走')}</button>
+          <button type="button" class="ob-skip" data-ob-skip>${uiText('先跳过')}</button>
+        </form>
+      </div>`;
+    if (edit) {
+      el.querySelectorAll('[data-pref]').forEach(b => b.onclick = () => {
+        const k = b.dataset.pref;
+        prefs.has(k) ? prefs.delete(k) : prefs.add(k);
+        b.setAttribute('aria-pressed', String(prefs.has(k)));
+      });
+      el.querySelector('[data-ob-back]').onclick = () => finish(false);
+      el.querySelector('[data-ob-next]').onclick = () => finish(true);
+    } else {
+      el.querySelector('[data-ob-language]').onclick = () => {
+        name = el.querySelector('#ob-name').value;
+        setLanguage(english()?'zh':'en');
+        draw();
+        el.querySelector('[data-ob-language]').focus();
+      };
+      el.querySelector('form').onsubmit = e => {
+        e.preventDefault();
+        name = el.querySelector('#ob-name').value.trim();
+        finish(true);
+      };
+      el.querySelector('[data-ob-skip]').onclick = () => finish(false);
+    }
   }
+  draw();
   el.oncancel = e => { e.preventDefault(); finish(false); };
   el.showModal();
 }

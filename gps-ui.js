@@ -35,11 +35,11 @@ function loadGoogleMaps() {
 
 function paceLegend() {
   if (window.nativeWalk) return `<div class="speed-scale">
-    <div><span>慢走</span><span>散步</span><span>快走</span><span>小跑</span></div>
+    <div><span>${uiText('慢走')}</span><span>${uiText('散步')}</span><span>${uiText('快走')}</span><span>${uiText('小跑')}</span></div>
     <b style="background:linear-gradient(90deg,${PACE_STOPS.map(c=>'rgb('+c+')').join(',')})"></b>
     <div><small>0</small><small>2</small><small>4</small><small>6</small><small>8+ km/h</small></div></div>`;
   return `<div class="walk-bands">${WALK_BANDS.map(b =>
-    `<span><i style="background:${b.color}"></i>${b.name} ${b.range}</span>`).join('')}<small>km/h</small></div>`;
+    `<span><i style="background:${b.color}"></i>${uiText(b.name)} ${b.range}</span>`).join('')}<small>km/h</small></div>`;
 }
 
 function paintGoogleTrack(map, layers, pts, analysis, index) {
@@ -147,9 +147,9 @@ async function reviewTrack(box, pts, analysis) {
     const clock = Number.isFinite(date.getTime()) ? date.toLocaleTimeString('en-GB',{hour12:false}) : '第 '+(i+1)+' 点';
     const speed = analysis.speeds[i];
     const text = clock + ' · ' + (analysis.pauses?.has(i) ?
-      (analysis.inferred.has(i) ? '可能暂停后继续' : '暂停后继续') :
-      analysis.stops?.has(i) ? '停留约 '+analysis.stops.get(i)+' 秒' :
-      speed == null ? '速度未知' : speed.toFixed(1)+' km/h');
+      (english() ? (analysis.inferred.has(i)?'Possible restart':'Resumed') : analysis.inferred.has(i) ? '可能暂停后继续' : '暂停后继续') :
+      analysis.stops?.has(i) ? (english()?'Stopped for ':'停留约 ')+analysis.stops.get(i)+uiText(' 秒') :
+      speed == null ? (english()?'Speed unavailable':'速度未知') : speed.toFixed(1)+' km/h');
     label.textContent = text;
     slider.setAttribute('aria-valuetext',text);
   };
@@ -214,29 +214,29 @@ async function openGpsRecord(routeId = null) {
     <div class="gps-hud">
       <div class="gps-hud-top">
         <span class="gps-live-dot"></span>
-        <span id="gps-status" role="status">正在定位…</span>
-        <button type="button" data-gps-minimize aria-label="收起散步记录">收起 ﹀</button>
+        <span id="gps-status" role="status">${uiText('正在定位…')}</span>
+        <button type="button" data-gps-minimize aria-label="${uiText('收起散步记录')}">${uiText('收起 ﹀')}</button>
       </div>
 
       <div class="gps-nums">
         <div class="gps-num">
           <p class="v" id="gps-dist">0</p>
-          <p class="k" id="gps-dist-unit">米</p>
+          <p class="k" id="gps-dist-unit">${uiText('米')}</p>
         </div>
         <div class="gps-num">
           <p class="v" id="gps-time">0:00</p>
-          <p class="k">时长</p>
+          <p class="k">${uiText('时长')}</p>
         </div>
       </div>
       ${paceLegend()}
-      <p class="gps-tip">${window.nativeWalk ? '可锁屏，请勿强制退出。运动权限可选，暂停或结束后停止采集。' : '请保持页面打开，锁屏可能中断定位。照片仅存本机。'}</p>
+      <p class="gps-tip">${window.nativeWalk ? uiText('可锁屏，请勿强制退出。运动权限可选，暂停或结束后停止采集。') : uiText('请保持页面打开，锁屏可能中断定位。照片仅存本机。')}</p>
       <div class="gps-actions">
-        <button class="gps-btn-photo" data-gps-photo aria-label="拍一张">
+        <button class="gps-btn-photo" data-gps-photo aria-label="${uiText('拍一张')}">
           ${icon('paw')}
-          <span id="photo-label">拍一张</span>
+          <span id="photo-label">${uiText('拍一张')}</span>
         </button>
-        <button class="gps-btn-photo" data-pause>暂停</button>
-        <button class="gps-btn-stop" data-gps-stop>结束</button>
+        <button class="gps-btn-photo" data-pause>${uiText('暂停')}</button>
+        <button class="gps-btn-stop" data-gps-stop>${uiText('结束')}</button>
       </div>
     </div>
 
@@ -249,7 +249,7 @@ async function openGpsRecord(routeId = null) {
   // 先起记录，再画界面。权限说明放在请求之前，
   // 否则系统弹窗先出现，用户不知道为什么要给。
   const statusEl = $('#gps-status', sheet);
-  if (statusEl) statusEl.textContent = '要记录路线，需要定位权限。只在你走的时候用。';
+  if (statusEl) statusEl.textContent = uiText('要记录路线，需要定位权限。只在你走的时候用。');
 
   gpsStart(routeId, draft).then(() => {
     if (!GPS.active) return;
@@ -290,7 +290,7 @@ function gpsShowFatal(msg) {
   hud.innerHTML = `
     <div class="gps-fatal">
       <p>${escapeHTML(msg)}</p>
-      <button class="btn primary full" data-gps-close>知道了</button>
+      <button class="btn primary full" data-gps-close>${uiText('知道了')}</button>
     </div>`;
   const c = $('[data-gps-close]');
   if (c) c.onclick = () => { gpsDiscard(); closeSheet(); render(); };
@@ -307,7 +307,7 @@ async function gpsSetupMap() {
     // 没有 key 或加载失败 → 用自绘 canvas
     box.classList.add('no-map');
     const fb = $('#gps-fallback');
-    if (fb) { fb.hidden = false; fb.textContent = 'GPS 轨迹 · 无底图'; }
+    if (fb) { fb.hidden = false; fb.textContent = uiText('GPS 轨迹 · 无底图'); }
     gpsDrawCanvas();
     return;
   }
@@ -454,7 +454,7 @@ function gpsDrawCanvas() {
 /* ---------------- 刷新数字 ---------------- */
 function liveWalkStats() {
   const d = gpsDistanceText();
-  return d.v + (d.unit === 'm' ? ' 米' : ' 公里') + ' · ' + gpsElapsedText();
+  return d.v + (d.unit === 'm' ? uiText(' 米') : uiText(' 公里')) + ' · ' + gpsElapsedText();
 }
 
 function gpsOnUpdate() {
@@ -462,7 +462,7 @@ function gpsOnUpdate() {
   if (minimizedWalk) {
     updateWalkButton();
     const title = $('[data-live-title]');
-    if (title) title.textContent = GPS.paused ? '这趟散步已暂停' : '正在散步';
+    if (title) title.textContent = GPS.paused ? uiText('这趟散步已暂停') : uiText('正在散步');
     return;
   }
   if (!GPS.active && !$('#gps-full')) return;
@@ -470,7 +470,7 @@ function gpsOnUpdate() {
   const d = gpsDistanceText();
   const distEl = $('#gps-dist'), unitEl = $('#gps-dist-unit');
   if (distEl) distEl.textContent = d.v;
-  if (unitEl) unitEl.textContent = d.unit === 'm' ? '米' : '公里';
+  if (unitEl) unitEl.textContent = d.unit === 'm' ? uiText('米') : uiText('公里');
 
   const tEl = $('#gps-time');
   if (tEl) tEl.textContent = gpsElapsedText();
@@ -480,9 +480,9 @@ function gpsOnUpdate() {
 
   updateFixStatus();
   const pause = $('[data-pause]');
-  if (pause) pause.textContent = GPS.paused ? '继续' : '暂停';
+  if (pause) pause.textContent = GPS.paused ? uiText('继续') : uiText('暂停');
   const label = $('#photo-label');
-  if (label) label.textContent = GPS.photos.length ? '照片 ' + GPS.photos.length : '拍一张';
+  if (label) label.textContent = GPS.photos.length ? uiText('照片 ') + GPS.photos.length : uiText('拍一张');
 
 
   // 地图
@@ -507,13 +507,13 @@ function updateFixStatus() {
   if (!st) return;
   const age = gpsFixAge();
   const stale = !GPS.paused && age >= GPS_RETRY_MS;
-  const message = GPS.paused ? GPS.error || '已暂停 · 可继续或结束保存' :
-    stale ? '定位已等待 ' + Math.floor(age/1000) + ' 秒 · 正在重试' :
-    GPS.error || (!GPS.points.length ? '正在定位…' :
-      window.nativeWalk && GPS.motionState==='still' ? '停留中 · 继续计时，不累计距离' :
-      window.nativeWalk && GPS.motionState==='walking' ? '记录中 · GPS + 步行辅助' :
-      window.nativeWalk ? '记录中 · GPS 定位' :
-      GPS.wakeLock ? '记录中 · 已请求保持亮屏' : '记录中 · 请保持屏幕亮起');
+  const message = GPS.paused ? GPS.error || uiText('已暂停 · 可继续或结束保存') :
+    stale ? english() ? `Waiting ${Math.floor(age/1000)} s · Retrying` : '定位已等待 ' + Math.floor(age/1000) + ' 秒 · 正在重试' :
+    GPS.error || (!GPS.points.length ? uiText('正在定位…') :
+      window.nativeWalk && GPS.motionState==='still' ? uiText('停留中 · 继续计时，不累计距离') :
+      window.nativeWalk && GPS.motionState==='walking' ? uiText('记录中 · GPS + 步行辅助') :
+      window.nativeWalk ? uiText('记录中 · GPS 定位') :
+      GPS.wakeLock ? uiText('记录中 · 已请求保持亮屏') : uiText('记录中 · 请保持屏幕亮起'));
   if (st.textContent !== message) st.textContent = message;
   $('.gps-live-dot')?.classList.toggle('warn',stale || !!GPS.error);
 }
@@ -580,16 +580,16 @@ async function gpsConfirmStop() {
   const overlay = document.createElement('div');
   overlay.className = 'gps-confirm';
   overlay.innerHTML = `<div class="gps-confirm-card">
-    <h3>${hadPoints ? '今天想记住什么？' : '还没有收到定位'}</h3>
-    ${hadPoints ? `<p class="gps-summary">${Math.round(GPS.distanceM)} 米 · ${gpsElapsedText()}</p>
-      <textarea id="gps-title" class="note-input" maxlength="280" placeholder="写一句散步日记（选填）">${escapeHTML(GPS.title || '')}</textarea>`
-      : '<p>可以等定位成功，或退出这次记录。</p>'}
+    <h3>${hadPoints ? uiText('今天想记住什么？') : uiText('还没有收到定位')}</h3>
+    ${hadPoints ? `<p class="gps-summary">${Math.round(GPS.distanceM)} ${uiText('米')} · ${gpsElapsedText()}</p>
+      <textarea id="gps-title" class="note-input" maxlength="280" placeholder="${uiText('写一句散步日记（选填）')}">${escapeHTML(GPS.title || '')}</textarea>`
+      : english()?'<p>Wait for GPS or exit this walk.</p>':'<p>可以等定位成功，或退出这次记录。</p>'}
     ${hadPoints ? autoSyncControl(true) : ''}
     <div class="gps-confirm-actions">
-      <button class="btn ghost" data-gps-cancel>返回</button>
-      <button class="btn primary" data-gps-done>${hadPoints ? '结束并保存' : '退出记录'}</button>
+      <button class="btn ghost" data-gps-cancel>${uiText('返回')}</button>
+      <button class="btn primary" data-gps-done>${hadPoints ? uiText('结束并保存') : uiText('退出记录')}</button>
     </div>
-    ${hadPoints ? '<button class="ob-skip" data-discard>放弃这次记录</button>' : ''}
+    ${hadPoints ? `<button class="ob-skip" data-discard>${english()?'Discard walk':'放弃这次记录'}</button>` : ''}
   </div>`;
   $('#sheet').appendChild(overlay);
   $('[data-gps-cancel]', overlay).onclick = () => {
@@ -652,8 +652,8 @@ async function openTrackSummary(res) {
   const startedAt = rec.started_at || rec.startedAt;
 
   const d = distanceM < 1000
-    ? { v: Math.round(distanceM), unit: '米' }
-    : { v: (distanceM / 1000).toFixed(2), unit: '公里' };
+    ? { v: Math.round(distanceM), unit: uiText('米') }
+    : { v: (distanceM / 1000).toFixed(2), unit: uiText('公里') };
   const dateLabel = (() => {
     if (!startedAt) return '';
     const dt = new Date(startedAt);
@@ -661,6 +661,7 @@ async function openTrackSummary(res) {
     const mm = String(dt.getMinutes()).padStart(2, '0');
     const mo = dt.getMonth() + 1;
     const day = dt.getDate();
+    if (english()) return dt.toLocaleDateString('en-GB',{day:'numeric',month:'short'})+` · ${hh}:${mm}`;
     return `${mo} 月 ${day} 日 · ${hh}:${mm}`;
   })();
 
@@ -668,11 +669,11 @@ async function openTrackSummary(res) {
   analysis.pauses=pauses;
   analysis.inferred=inferred;
   const stopped = [...analysis.stops.values()].reduce((total,seconds)=>total+seconds,0);
-  const stopText = stopped >= 60 ? Math.floor(stopped/60)+' 分 '+stopped%60+' 秒' : stopped+' 秒';
+  const stopText = stopped >= 60 ? Math.floor(stopped/60)+uiText(' 分 ')+stopped%60+uiText(' 秒') : stopped+uiText(' 秒');
   const longest = intervals.reduce((a,b)=>Math.max(a,b),0);
   const incomplete = longest >= 60 || analysis.suspect.length > 0 ||
     (minutes >= 2 && pts.length < 2);
-  const gapText = longest >= 60 ? Math.floor(longest/60)+' 分 '+Math.floor(longest%60)+' 秒' : Math.round(longest)+' 秒';
+  const gapText = longest >= 60 ? Math.floor(longest/60)+uiText(' 分 ')+Math.floor(longest%60)+uiText(' 秒') : Math.round(longest)+uiText(' 秒');
   const status = `<p class="gps-tip" data-walk-status="${escapeHTML(rec.localId || '')}" aria-live="polite">${trackStatus(rec)}</p>`;
 
   // 走够一段距离才配叫「一条路线」：太短的（在楼下转了一圈）不提供这个按钮
@@ -682,13 +683,13 @@ async function openTrackSummary(res) {
   sheet.innerHTML = `
   <div class="sheet-inner">
     <div class="sheet-head">
-      <button class="back" data-close aria-label="关闭">${icon('back')}</button>
-      <p class="sheet-title">${isFresh ? '这一趟' : '回顾'}</p>
+      <button class="back" data-close aria-label="${uiText('关闭')}">${icon('back')}</button>
+      <p class="sheet-title">${isFresh ? uiText('这一趟') : uiText('回顾')}</p>
       <span style="width:34px"></span>
     </div>
 
     <div class="detail-hero" style="padding-bottom:4px">
-      <h2>${isFresh ? '今天，一起走了 ' + minutes + ' 分钟。' : '散步日记'}</h2>
+      <h2>${isFresh ? english() ? `${minutes} min together` : '今天，一起走了 ' + minutes + ' 分钟。' : uiText('散步日记')}</h2>
       <p>${dateLabel}</p>
       ${rec.note ? `<p class="diary-note">${escapeHTML(rec.note)}</p>` : ''}
       <div class="diary-photos"></div>
@@ -696,40 +697,40 @@ async function openTrackSummary(res) {
 
     <div class="section">
       <div class="stats-grid" style="padding:0">
-        <div class="stat"><p class="k">距离</p><p class="v">${d.v}<small>${d.unit}</small></p></div>
-        <div class="stat"><p class="k">时长</p><p class="v">${minutes}<small>分钟</small></p></div>
+        <div class="stat"><p class="k">${uiText('距离')}</p><p class="v">${d.v}<small>${d.unit}</small></p></div>
+        <div class="stat"><p class="k">${uiText('时长')}</p><p class="v">${minutes}<small>${uiText('分钟')}</small></p></div>
       </div>
     </div>
 
     <div class="section">
-      ${stopped ? `<p class="gps-tip">停留 ${analysis.stops.size} 次，约 ${stopText} · 计入时长，不计距离</p>` : ''}
-      ${pauses.size ? `<p class="gps-tip">${inferred.size?'推测有一次暂停':'暂停 '+pauses.size+' 次'}，暂停期间的位移未计入距离。</p>` : ''}
-      ${incomplete ? `<div class="note-box warn" style="margin-bottom:10px">${icon('alert')}<span><b>轨迹可能不完整</b><br>${longest >= 60 ? '相邻定位点最长间隔 '+gapText+'。' : ''}${analysis.suspect.length ? '已跳过 '+analysis.suspect.length+' 段异常位移。' : ''}原记录距离仅供参考。</span></div>` : ''}
+      ${stopped ? `<p class="gps-tip">${english()?`Stops · ${analysis.stops.size} · ${stopText} included in time, excluded from distance`:`停留 ${analysis.stops.size} 次，约 ${stopText} · 计入时长，不计距离`}</p>` : ''}
+      ${pauses.size ? `<p class="gps-tip">${english()?`${inferred.size?'Possible pause':'Pauses · '+pauses.size}. Movement during pauses excluded.`:`${inferred.size?'推测有一次暂停':'暂停 '+pauses.size+' 次'}，暂停期间的位移未计入距离。`}</p>` : ''}
+      ${incomplete ? `<div class="note-box warn" style="margin-bottom:10px">${icon('alert')}<span>${english()?'Track may be incomplete. Distance is approximate. Abnormal jumps are excluded.':`<b>轨迹可能不完整</b><br>${longest >= 60 ? '相邻定位点最长间隔 '+gapText+'。' : ''}${analysis.suspect.length ? '已跳过 '+analysis.suspect.length+' 段异常位移。' : ''}原记录距离仅供参考。`}</span></div>` : ''}
       <div class="track-map" id="track-map"></div>
-      ${window.walkMap && pts.length ? `<button class="apple-route" data-apple-route>${icon('map')}在 Apple 地图上查看</button>` : ''}
+      ${window.walkMap && pts.length ? `<button class="apple-route" data-apple-route>${icon('map')}${uiText('在 Apple 地图上查看')}</button>` : ''}
       ${pts.length>1 ? `${paceLegend()}
         <div class="walk-replay">
-          <label for="walk-scrub">拖动回看</label><output data-replay-text></output>
+          <label for="walk-scrub">${uiText('拖动回看')}</label><output data-replay-text></output>
           <input id="walk-scrub" data-replay disabled type="range" min="0" max="${pts.length-1}" value="${pts.length-1}">
         </div>
-        <p class="gps-tip">${analysis.turns.length ? '↶ 可能的折返点 · ' : ''}${analysis.breaks.length ? '不连续的路段已断开。' : ''}速度按同一路段的相邻读数估算，重叠路段可拖动分开看。</p>` : ''}
+        <p class="gps-tip">${english()?`${analysis.turns.length?'↶ Possible turn · ':''}${analysis.breaks.length?'Gaps shown as breaks. ':''}Speed is estimated between nearby points. Drag to replay overlapping sections.`:`${analysis.turns.length ? '↶ 可能的折返点 · ' : ''}${analysis.breaks.length ? '不连续的路段已断开。' : ''}速度按同一路段的相邻读数估算，重叠路段可拖动分开看。`}</p>` : ''}
     </div>
 
     <div class="section track-info">
       ${status}
-      <p class="gps-tip">${pts.length} 个定位点${intervals.length ? ' · 最长间隔 '+gapText : ''}</p>
+      <p class="gps-tip">${pts.length} ${english()?'GPS points':'个定位点'}${intervals.length ? (english()?' · Longest gap ':' · 最长间隔 ')+gapText : ''}</p>
     </div>
 
     <div class="section">
-      ${canSaveRoute ? `<button class="btn ghost full save-route-btn" data-save-route>${icon('route')}存成一条路线</button>` : ''}
-      <button class="btn ghost full" data-postcard>生成散步卡片</button>
+      ${canSaveRoute ? `<button class="btn ghost full save-route-btn" data-save-route>${icon('route')}${uiText('存成一条路线')}</button>` : ''}
+      <button class="btn ghost full" data-postcard>${uiText('生成散步卡片')}</button>
       <div class="postcard" hidden>
-        <p class="gps-tip">卡片不含地点、轨迹、私人照片和日记。可长按保存。</p>
+        <p class="gps-tip">${uiText('卡片不含地点、轨迹、私人照片和日记。可长按保存。')}</p>
         <img alt="散步卡片预览">
-        <a class="btn primary full" download="slow-walk.png">保存图片</a>
+        <a class="btn primary full" download="slow-walk.png">${uiText('保存图片')}</a>
       </div>
-      <button class="btn ghost full" data-close>完成</button>
-      ${!isFresh ? `<button class="btn ghost full" data-del-track style="margin-top:10px;color:var(--danger)">删掉这一条</button>` : ''}
+      <button class="btn ghost full" data-close>${uiText('完成')}</button>
+      ${!isFresh ? `<button class="btn ghost full" data-del-track style="margin-top:10px;color:var(--danger)">${uiText('删掉这一条')}</button>` : ''}
     </div>
   </div>`;
 
@@ -772,7 +773,7 @@ async function openTrackSummary(res) {
         setTimeout(() => { try { closeSheet(); } catch {} }, 800);
       } catch (e) {
         saveRouteBtn.disabled = false;
-        saveRouteBtn.textContent = '存成一条路线';
+        saveRouteBtn.textContent = uiText('存成一条路线');
         alert('存失败：' + String((e && e.message) || e));
       }
     };
@@ -797,7 +798,7 @@ async function openTrackSummary(res) {
         render();
       } catch (e) {
         delBtn.disabled = false;
-        delBtn.textContent = '删掉这一条';
+        delBtn.textContent = uiText('删掉这一条');
         const msg = String((e && e.message) || e);
         alert(/未登录/.test(msg) ? '这条在云端，先登录才能删。' : ('删除失败：' + msg));
       }
