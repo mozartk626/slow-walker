@@ -17,7 +17,7 @@ async function build() {
     const size = Math.round(width*.24);
     const mask = Buffer.from(`<svg width="${size}" height="${size}"><rect width="100%" height="100%" rx="${size*.235}"/></svg>`);
     const icon = await sharp(await render(size).toBuffer()).composite([{input:mask,blend:'dest-in'}]).png().toBuffer();
-    const title = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${Math.round(width*.13)}" viewBox="0 0 1000 130"><text x="500" y="89" text-anchor="middle" fill="#175447" font-family="Georgia,serif" font-size="83">Slow <tspan font-style="italic" fill="#c35437">Walker</tspan></text></svg>`);
+    const title = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${Math.round(width*.13)}" viewBox="0 0 1000 130"><text x="500" y="89" text-anchor="middle" fill="#175447" font-family="Georgia,serif" font-size="83">Slow <tspan font-style="italic" fill="#c35437">Walk</tspan></text></svg>`);
     await sharp({create:{width,height,channels:3,background:'#FFFAF4'}}).composite([
       {input:icon,top:Math.round(height*.5-size*.83),left:Math.round((width-size)/2)},
       {input:title,top:Math.round(height*.5+size*.25),left:0}

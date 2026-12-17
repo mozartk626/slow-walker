@@ -14,7 +14,10 @@ const path=require('node:path');
       return route.fulfill({path:path.join(process.cwd(),url.pathname)});
     });
     await page.goto('https://walk.test/index.html');
+    assert.equal(await page.title(),'Slow Walk');
+    assert.match(await page.innerText('.ob-logo'),/Slow\s*Walk$/);
     await page.click('[data-ob-skip]');
+    assert.match(await page.innerText('.brand'),/^Slow\s*Walk$/);
     await page.evaluate(()=>{
       walkStorage.setItem('walk:dog_name','Adagio');
       window.sceneAt=bayScene;

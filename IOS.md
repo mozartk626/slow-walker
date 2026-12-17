@@ -1,4 +1,4 @@
-# Slow Walker · iPhone 开发版
+# Slow Walk · iPhone 开发版
 
 这版先验证一件事。带狗散步时把手机锁屏放进口袋，回来后能否看到途中转弯和折返。
 

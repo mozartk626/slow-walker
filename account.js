@@ -29,6 +29,11 @@ function cloudConfig() {
 // Credentials from the old sign-up flow must never persist.
 try { localStorage.removeItem('walk:pendingPw'); } catch {}
 
+function accountName(user) {
+  const meta = user?.user_metadata || {};
+  return [meta.nickname,meta.full_name,meta.name].find(v=>typeof v === 'string' && v.trim())?.trim() || '';
+}
+
 async function switchWalkOwner() {
   const owner = walkOwner();
   document.querySelector('#onboarding')?.remove();
@@ -84,7 +89,7 @@ async function initAccount() {
       account.user = {
         id: s.user.id,
         email: s.user.email || '',
-        nickname: (s.user.user_metadata && s.user.user_metadata.nickname) || ''
+        nickname: accountName(s.user)
       };
       account.status = 'signed-in';
       store.set('pendingSignup', null);
@@ -122,7 +127,7 @@ async function signInWithPassword(email, password) {
   account.user = {
     id: data.user.id,
     email: data.user.email || email,
-    nickname: (data.user.user_metadata && data.user.user_metadata.nickname) || ''
+    nickname: accountName(data.user)
   };
   account.status = 'signed-in';
 
@@ -255,7 +260,7 @@ async function finishGoogleLogin(data) {
   account.user = {
     id: data.user.id,
     email: data.user.email || '',
-    nickname: (data.user.user_metadata && (data.user.user_metadata.full_name || data.user.user_metadata.name)) || ''
+    nickname: accountName(data.user)
   };
   account.status = 'signed-in';
   store.set('pendingSignup', null);
@@ -346,6 +351,7 @@ async function toggleVisited(routeId) {
 let authMode = 'signin';   // 'signin' | 'signup'
 
 function openAuth(mode) {
+  if (GPS.active && !account.user) { alert('请先结束这趟散步，再登录其他账号。'); return; }
   if (mode === 'signin' || mode === 'signup') authMode = mode;
   const sheet = $('#sheet');
   const offline = account.status === 'offline';
@@ -368,7 +374,10 @@ function openAuth(mode) {
 
   if (signedIn) {
     const out = $('[data-signout]', sheet);
-    if (out) out.onclick = async () => { await signOut(); closeSheet(); render(); };
+    if (out && GPS.active) {
+      out.disabled = true;
+      out.textContent = '结束散步后可退出登录';
+    } else if (out) out.onclick = async () => { await signOut(); closeSheet(); render(); };
     const done = $('[data-done]', sheet);
     if (done) done.onclick = closeSheet;
     return;
@@ -500,7 +509,7 @@ function authFormHTML(offline) {
 
   return `
     <div class="detail-hero" style="padding-bottom:12px">
-      <h2 style="font-family:var(--serif);font-size:26px;font-weight:400">Slow <i style="color:var(--brick);font-style:italic">Walker</i></h2>
+      <h2 style="font-family:var(--serif);font-size:26px;font-weight:400">Slow <i style="color:var(--brick);font-style:italic">Walk</i></h2>
       <p>登录后可在「我的」里同步轨迹和日记。照片留在本机，访客记录不会自动合并。</p>
     </div>
 
@@ -570,8 +579,8 @@ function authProfileHTML() {
 
   return `
     <div class="detail-hero">
-      <h2 style="font-family:var(--serif);font-size:26px;font-weight:400">${(u.email || '').split('@')[0] || '已登录'}</h2>
-      <p>${u.email || ''}</p>
+      <h2 style="font-family:var(--serif);font-size:26px;font-weight:400">${escapeHTML(walkerName() || '已登录')}</h2>
+      <p>${escapeHTML(u.email || '')}</p>
     </div>
 
     <div class="section">

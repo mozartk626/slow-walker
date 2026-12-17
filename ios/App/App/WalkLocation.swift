@@ -233,7 +233,7 @@ final class WalkLocation: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelegate
         if manager.authorizationStatus == .notDetermined { return }
         permissionCall = nil
         guard manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways else {
-            stop(); call.reject("请在 iPhone 设置中允许 Slow Walker 使用期间定位，并开启精确位置。"); return
+            stop(); call.reject("请在 iPhone 设置中允许 Slow Walk 使用期间定位，并开启精确位置。"); return
         }
         do {
             if !FileManager.default.fileExists(atPath: path.path) {

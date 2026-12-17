@@ -10,7 +10,7 @@ const walkStorage = {
 // The map starts at city scale. Weather and distances require an explicit choice.
 const EXAMPLE_HOME = { lat: 1.3521, lng: 103.8198, label: '新加坡', configured: false };
 
-/* 把用户确认过的家位置读回来，覆盖 HOME，并刷新顶部区域名 */
+/* 把用户确认过的家位置读回来，覆盖 HOME */
 const HOME = { ...EXAMPLE_HOME };
 function applyHome() {
   Object.assign(HOME, EXAMPLE_HOME);
@@ -23,8 +23,6 @@ function applyHome() {
     }
     if (label) HOME.label = label;
   } catch {}
-  const el = document.getElementById('brand-area');
-  if (el) el.textContent = shortLabel(HOME.label);
   return HOME;
 }
 

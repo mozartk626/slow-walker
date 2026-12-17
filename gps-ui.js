@@ -159,7 +159,34 @@ async function reviewTrack(box, pts, analysis) {
 }
 
 /* ---------------- 记录页 ---------------- */
+// Detach the view only. The same GPS session, timer and native queue keep running.
+let minimizedWalk = null;
+function minimizeWalk() {
+  if (minimizedWalk || !GPS.active || GPS.starting || GPS.transition || $('.gps-confirm,.gps-fatal')) return;
+  minimizedWalk = $('#sheet #gps-full');
+  if (!minimizedWalk) return;
+  minimizedWalk.remove();
+  window.walkMap?.hide();
+  closeSheet();
+  render();
+  requestAnimationFrame(() => $('.walk-launch').focus({preventScroll:true}));
+}
+function restoreWalk() {
+  if (!minimizedWalk) return;
+  const sheet = $('#sheet');
+  sheet.replaceChildren(minimizedWalk);
+  minimizedWalk = null;
+  sheet.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  state.route = null;
+  if (!GPS.active) return;
+  if (!gmap && !$('#gps-map').classList.contains('no-map')) gpsSetupMap();
+  gpsOnUpdate();
+  $('[data-gps-minimize]').focus({preventScroll:true});
+}
+
 async function openGpsRecord(routeId = null) {
+  if (GPS.active && minimizedWalk) return restoreWalk();
   if (GPS.active || GPS.starting) return;
   GPS.starting = true;
   state.route = null;
@@ -188,6 +215,7 @@ async function openGpsRecord(routeId = null) {
       <div class="gps-hud-top">
         <span class="gps-live-dot"></span>
         <span id="gps-status" role="status">正在定位…</span>
+        <button type="button" data-gps-minimize aria-label="收起散步记录">收起 ﹀</button>
       </div>
 
       <div class="gps-nums">
@@ -239,6 +267,7 @@ async function openGpsRecord(routeId = null) {
     if (GPS.paused) watchWalk(); else pauseWalk();
   };
 
+  $('[data-gps-minimize]',sheet).onclick = minimizeWalk;
   const stopBtn = $('[data-gps-stop]', sheet);
   if (stopBtn) stopBtn.onclick = () => gpsConfirmStop();
 
@@ -255,6 +284,7 @@ async function openGpsRecord(routeId = null) {
 }
 
 function gpsShowFatal(msg) {
+  if (minimizedWalk) restoreWalk();
   const hud = $('.gps-hud');
   if (!hud) return;
   hud.innerHTML = `
@@ -282,7 +312,7 @@ async function gpsSetupMap() {
     return;
   }
 
-  if (!box.isConnected || !GPS.active) return;
+  if (!box.isConnected || !GPS.active || gmap) return;
   const first = GPS.points[0];
   const center = first
     ? { lat: first.lat, lng: first.lng }
@@ -422,8 +452,19 @@ function gpsDrawCanvas() {
 }
 
 /* ---------------- 刷新数字 ---------------- */
+function liveWalkStats() {
+  const d = gpsDistanceText();
+  return d.v + (d.unit === 'm' ? ' 米' : ' 公里') + ' · ' + gpsElapsedText();
+}
+
 function gpsOnUpdate() {
   if (GPS.batching) return;
+  if (minimizedWalk) {
+    updateWalkButton();
+    const title = $('[data-live-title]');
+    if (title) title.textContent = GPS.paused ? '这趟散步已暂停' : '正在散步';
+    return;
+  }
   if (!GPS.active && !$('#gps-full')) return;
 
   const d = gpsDistanceText();
@@ -483,6 +524,11 @@ function gpsStartTimer() {
     if (!GPS.active) { gpsStopTimer(); return; }
     if (window.nativeWalk) window.nativeWalk.poll();
     else refreshGpsFix();
+    if (minimizedWalk) {
+      const stats = $('[data-live-stats]');
+      if (stats) stats.textContent = liveWalkStats();
+      return;
+    }
     updateFixStatus();
     const tEl = $('#gps-time');
     if (tEl) tEl.textContent = gpsElapsedText();
@@ -525,7 +571,7 @@ async function changeNativeState(resume) {
 }
 
 async function gpsConfirmStop() {
-  if (!GPS.active || GPS.starting || GPS.transition || $('.gps-confirm')) return;
+  if (minimizedWalk || !GPS.active || GPS.starting || GPS.transition || $('.gps-confirm')) return;
   const wasPaused = GPS.paused;
   if (window.nativeWalk) {
     if (!wasPaused && !await changeNativeState(false)) return;
@@ -598,7 +644,7 @@ async function openTrackSummary(res) {
     : Promise.resolve(rec.points || [])
   ).catch(() => rec.points || []);
 
-  if (owner !== walkOwner() || GPS.active) return;
+  if (owner !== walkOwner() || (GPS.active && !minimizedWalk)) return;
   const analysis = trackAnalysis(pts);
   for (const i of analysis.breaks) pts[i].segmentStart = true;
   const distanceM = rec.distance_m != null ? rec.distance_m : (rec.distanceM || 0);
@@ -680,7 +726,7 @@ async function openTrackSummary(res) {
       <div class="postcard" hidden>
         <p class="gps-tip">卡片不含地点、轨迹、私人照片和日记。可长按保存。</p>
         <img alt="散步卡片预览">
-        <a class="btn primary full" download="slow-walker.png">保存图片</a>
+        <a class="btn primary full" download="slow-walk.png">保存图片</a>
       </div>
       <button class="btn ghost full" data-close>完成</button>
       ${!isFresh ? `<button class="btn ghost full" data-del-track style="margin-top:10px;color:var(--danger)">删掉这一条</button>` : ''}
@@ -784,7 +830,7 @@ async function walkPostcard(date, minutes, distance) {
   ctx.fillRect(0, 910, 1080, 440);
   ctx.fillStyle = '#175447';
   ctx.font = 'italic 52px Georgia, serif';
-  ctx.fillText('Slow Walker', 64, 1010);
+  ctx.fillText('Slow Walk', 64, 1010);
   ctx.font = '38px sans-serif';
   ctx.fillText(date.split(' · ')[0], 750, 1008, 275);
   ctx.font = 'bold 73px sans-serif';

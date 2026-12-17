@@ -95,6 +95,7 @@ async function loadProfile() {
   if (!account.sb || !account.user) {
     try {
       journal.profile = {
+        display_name: walkStorage.getItem('walk:display_name') || '',
         dog_name: walkStorage.getItem('walk:dog_name') || '',
         dog_sex: walkStorage.getItem('walk:dog_sex') || 'other',
         dog_breed: walkStorage.getItem('walk:dog_breed') || '',
@@ -134,6 +135,10 @@ async function loadProfile() {
       : String(b).slice(0, 10);
     try { walkStorage.setItem('walk:dog_birth', iso); } catch {}
   }
+}
+
+function walkerName() {
+  return journal.profile?.display_name || (!account.user && walkStorage.getItem('walk:display_name')) || account.user?.nickname || '';
 }
 
 function localDogName() {

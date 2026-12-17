@@ -314,7 +314,7 @@ function renderWeather() {
   const outlook = w.forecast ? `${w.forecastEnd ? sgTime(w.forecastEnd)+' 前' : '两小时预报'} · ${forecastText(w.forecast)}` : '预报暂缺';
   el.innerHTML = `
     <div class="bay-reading"><strong>${w.airC == null ? '—' : Math.round(w.airC)+'°'}</strong>
-      <div>${rainLabel}<small>${escapeHTML(w.area || '新加坡')}${w.uv == null ? '' : ' · UV '+w.uv}</small></div>
+      <div>${escapeHTML(w.area || '附近')}<small>${rainLabel}${w.uv == null ? '' : ' · UV '+w.uv}</small></div>
     </div>
     <div class="wx-outlook">${outlook}</div>
     <span class="bay-ground"><i class="wx-dot ${dot}"></i>${pawTxt}${hotNote}</span>`;
@@ -562,7 +562,7 @@ function heroRouteCard(r, next) {
     <p class="hero-why">${reasonFor(r)}</p>
     ${waypointPreview(r) || `<p class="hero-sum">${routeDescription(r)}</p>`}
     <div class="rcard-pills">${pills.join('')}</div>
-    ${later ? `<button class="hero-cta" data-route="${r.id}">查看路线</button>` : `
+    ${later || GPS.active ? `<button class="hero-cta" data-route="${r.id}">查看路线</button>` : `
     <button class="hero-cta" data-start-this="${r.id}">
       <span>开始走这条</span>
       <small>同时开 GPS 记录 · 走完存成一条轨迹</small>
@@ -607,6 +607,83 @@ function todayPool() {
   return pool;
 }
 
+// Local calendar days keep the same line across refreshes and daylight saving changes.
+const walkNotes = [
+  '慢一点。|这段时间只属于你们。',
+  '松一松肩膀，|听听身旁的脚步声。',
+  '今天的路，|让小鼻子来选。',
+  '有些地方值得停下来，|比如一片刚落下的叶子。',
+  '先把没做完的事，|留在门的另一边。',
+  '走得近一点，|也能看见新的风景。',
+  '你看树梢，|它读树下的消息。',
+  '给彼此一点时间，|慢慢熟悉今天的风。',
+  '今天，|试着跟上它的慢。',
+  '一条熟悉的小路，|每天都有新的气味。',
+  '停下来的这一分钟，|也算一起散过步。',
+  '深呼吸。|让脚步跟着呼吸走。',
+  '有没有发现，|它偶尔会回头等你？',
+  '这一小段路，|留给并肩走的你们。',
+  '今天不用赶路，|绕一点远也好。',
+  '等它闻完这片草，|也等自己松一口气。',
+  '抬头看看，|今天的天空是什么颜色？',
+  '熟悉的转角，|换个方向走走看。',
+  '把耳朵借给风，|听听树叶说了什么。',
+  '它在闻花，|你也可以。',
+  '今天的步子，|小一点也很好。',
+  '看看地上的影子，|谁的耳朵更长？',
+  '你们走过的路，|只有你们知道它的故事。',
+  '慢慢走，|让牵绳垂成一个微笑。',
+  '留意它停下来的地方。|那里藏着什么呢？',
+  '在两次呼吸之间，|听听这个街区。',
+  '今天的目的地，|可以是最喜欢的那棵树。',
+  '它用鼻子认路，|你用脚步记住今天。',
+  '把手机放进口袋，|看看身旁的小伙伴。',
+  '走走停停，|刚好够看一朵花。',
+  '和你一起，|回家的路也值得慢慢走。'
+];
+function dailyWalkNote(date = new Date()) {
+  const day = Date.UTC(date.getFullYear(),date.getMonth(),date.getDate()) / 86400000;
+  return walkNotes[((day % walkNotes.length) + walkNotes.length) % walkNotes.length];
+}
+const homeScenes = [
+  ['illustration','天气插画','滨海湾 · 随天气和日夜变化','art/bay-day.webp'],
+  ['photo','当地实景','新加坡 · 东海岸公园的傍晚','art/sg-east-coast.webp'],
+  ['quiet','留白','Adagio 和一只小黄蝶','art/adagio.webp']
+];
+function homeScene() {
+  return homeScenes.find(([id])=>id===store.get('scene','illustration')) || homeScenes[0];
+}
+function chooseScene() {
+  const panel = document.createElement('dialog');
+  const owner = walkOwner();
+  panel.className = 'scene-panel';
+  panel.setAttribute('aria-labelledby','scene-heading');
+  const chosen = homeScene()[0];
+  panel.innerHTML = `<form method="dialog">
+    <header><h2 id="scene-heading">首页风景</h2><button value="cancel" aria-label="关闭">×</button></header>
+    ${homeScenes.map(([id,title,desc,src])=>`<label class="scene-option">
+      <img src="${src}" alt=""><span><strong>${title}</strong><small>${desc}</small></span>
+      <input type="radio" name="scene" value="${id}" ${id===chosen?'checked':''}>
+    </label>`).join('')}
+    <label class="note-choice"><span><strong>每日寄语</strong><small>每天换一句，按本地日期更新</small></span>
+      <input type="checkbox" name="notes" ${store.get('notes',true)?'checked':''}></label>
+    <button class="ob-cta" value="save">完成</button>
+    <small>实景为摄影作品，天气以实测数据为准。<br>
+    <a href="https://commons.wikimedia.org/wiki/File:East_Coast_Park_Beach_as_the_sun_sets_in_Singapore.jpg" target="_blank" rel="noopener">© AnamikaWrites</a> · 调整尺寸及裁切 · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></small>
+  </form>`;
+  document.body.append(panel);
+  panel.onclose=()=>{
+    if (panel.returnValue==='save' && owner===walkOwner()) {
+      const values=new FormData(panel.querySelector('form'));
+      store.set('scene',values.get('scene'));
+      store.set('notes',values.has('notes'));
+      render();
+    }
+    panel.remove();
+  };
+  panel.showModal();
+}
+
 function renderToday() {
   const dogName = journal.profile?.dog_name || localDogName();
   const parks = parksInRange('local');
@@ -614,16 +691,20 @@ function renderToday() {
   const top = pool.find(r => r.id === state.picked) || pool[0];
   const caution = state.weather?.rainRisk > 0.5 || pawRisk(state.weather);
   const {night,tone,image} = bayScene(state.weather);
-  const greeting = state.weather?.rainMm > 0 ? '等雨停了再走吧。' :
-    state.weather?.rainRisk > 0.5 ? "预报有雨，晚点走？" : caution ? '晚点再走吧。' :
-    night ? "去散散步？" : "出去走走？";
+  const [scene,,,src] = homeScene();
+  const warning = state.weather?.rainMm > 0 ? '等雨停了再走吧。' :
+    state.weather?.rainRisk > 0.5 ? '预报有雨，晚点走？' : caution ? '晚点再走吧。' : '';
+  const note = store.get('notes',true) && !warning ? dailyWalkNote() : '';
+  const dog = dogName ? `<span>${escapeHTML(dogName)}</span>` : '';
   return `
-  <section class="walk-invite bay ${night ? 'night' : ''} ${tone}">
-    <img class="bay-art" src="art/bay-${image}.webp" fetchpriority="high" alt="">
+  <section class="walk-invite bay ${night ? 'night' : ''} ${tone} ${scene}">
+    <img class="bay-art" src="${scene==='illustration' ? 'art/bay-'+image+'.webp' : src}" fetchpriority="high" alt="">
     <div class="bay-copy">
-      <h1>${dogName ? `<span>${escapeHTML(dogName)}</span>，` : ''}${greeting}</h1>
+      ${note ? `<p class="walk-together">${dog ? '和 '+dog+' 一起' : '今天的散步'}</p><h1 class="daily-note">${note.split('|').join('<br>')}</h1>` :
+        `<h1>${dog ? dog+'，' : ''}${warning || (night ? '去散散步？' : '出去走走？')}</h1>`}
       <div id="wx" aria-live="polite"></div>
     </div>
+    ${scene==='photo'?'<small class="scene-credit">新加坡 · 东海岸公园　© AnamikaWrites</small>':''}
   </section>
   <div class="routes">
     ${originSwitch()}
@@ -632,7 +713,7 @@ function renderToday() {
     ${parkIdeas(parks,true)}
     <button class="more-toggle" data-explore>还可以去哪里？ →</button>
   </div>
-  <p class="footnote">新加坡 · 天气来自 NEA，路面温度为估算值。路线及设施请以现场标识为准。</p>`;
+  <p class="footnote">天气来自新加坡 NEA，路面温度为估算值。路线及设施请以现场标识为准。</p>`;
 }
 
 function renderExplore() {
@@ -748,7 +829,11 @@ function waypointPreview(r) {
 
 function renderJournal() {
   const empty = !trackList.length && !journal.walks.length;
-  return `${empty ? `<section class="first-walk">
+  return `${GPS.active ? `<section class="first-walk live-walk">
+    <img src="art/leash.webp" alt="">
+    <h2 data-live-title>${GPS.paused ? '这趟散步已暂停' : '正在散步'}</h2>
+    <p data-live-stats>${liveWalkStats()}</p>
+    </section>` : empty ? `<section class="first-walk">
     <img src="art/leash.webp" alt=""><h2>从第一次散步开始</h2>
     <p>沿途拍张照，回来写一句日记。</p>
     <button class="ob-cta" data-start-gps>记录第一次散步</button>
@@ -839,58 +924,6 @@ function walkLogHTML() {
 }
 
 /* ---------------- account strip ---------------- */
-function accountStripHTML() {
-  if (typeof account === 'undefined') return '';
-
-  if (account.status === 'signed-in') {
-    const u = account.user || {};
-    const synced = account.syncState === 'synced';
-    return `
-      <button class="acct-strip on" data-account>
-        ${icon('paw')}
-        <span class="acct-main">
-          <b>${u.nickname || (u.email || '').split('@')[0]}</b>
-          <small>${synced ? '已走路线标记已同步' : '路线标记同步待重试'}</small>
-        </span>
-        <span class="acct-dot ${synced ? 'ok' : 'warn'}"></span>
-      </button>`;
-  }
-
-  if (account.status === 'offline') {
-    return `
-      <button class="acct-strip" data-account>
-        ${icon('paw')}
-        <span class="acct-main">
-          <b>登录，保存到账号</b>
-          <small>云端暂时未开通，点这里了解详情</small>
-        </span>
-        <span class="acct-cta">登录</span>
-      </button>`;
-  }
-
-  if (account.status === 'pending') {
-    return `
-      <button class="acct-strip" data-account>
-        ${icon('paw')}
-        <span class="acct-main">
-          <b>账号建好了，等邮箱确认</b>
-          <small>${state.visited.size} 条记录先存在本机</small>
-        </span>
-        <span class="acct-cta">查看</span>
-      </button>`;
-  }
-
-  return `
-    <button class="acct-strip" data-account>
-      ${icon('paw')}
-      <span class="acct-main">
-        <b>登录，记录跟着账号走</b>
-        <small>访客记录保留在本机，不自动合并</small>
-      </span>
-      <span class="acct-cta">登录</span>
-    </button>`;
-}
-
 function openGoogleNav(r) {
   const dest = routeStart(r);
   if (!dest) { alert('还没有这条路线的起点。'); return; }
@@ -983,7 +1016,7 @@ function openRoute(id, opts = {}) {
         </span>
       </button>
       <div class="cta-row">
-        <button class="cta-mini" data-gps-here>${icon('route')}<span>记录这条</span></button>
+        <button class="cta-mini" data-gps-here>${icon('route')}<span>${GPS.active ? "返回散步" : "记录这条"}</span></button>
         <button class="cta-mini" data-log-walk>${icon('check')}<span>记一笔</span></button>
         <button class="cta-mini" data-add-spot>${icon('map')}<span>标记地点</span></button>
         ${(r.transit === 'grab-home' || r.transit === 'grab-both')
@@ -1064,7 +1097,7 @@ function weatherBlock(r) {
 
 function closeSheet() {
   if (GPS.starting) return;
-  if (GPS.active) { gpsConfirmStop(); return; }
+  if (GPS.active && $('#sheet #gps-full')) { gpsConfirmStop(); return; }
   state.route = null;
   $('#sheet').classList.remove('open');
   $('#sheet').replaceChildren();
@@ -1092,10 +1125,6 @@ async function showDraft() {
 
 function render() {
   const main = $('#main');
-  const area = $('#brand-area');
-  area.textContent = HERE.state === 'ok' ? '⌖ '+(state.weather?.area || '当前位置') :
-    HOME.configured ? '家 · '+shortLabel(HOME.label) : '新加坡';
-  area.title = HERE.state === 'ok' ? '天气按当前位置显示' : '天气按常用出发地显示';
   document.body.classList.toggle('at-home', state.tab === 'today');
   if (state.tab === 'today') {
     main.innerHTML = renderToday();
@@ -1184,7 +1213,8 @@ function render() {
     c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRoute(c.dataset.route); } };
   });
   $$('[data-account]').forEach(b => b.onclick = openAuth);
-  $$('[data-start-gps]').forEach(b => b.onclick = () => openGpsRecord(null));
+  updateWalkButton();
+  $$('[data-start-gps]',main).forEach(b => b.onclick = () => openGpsRecord(null));
 
   // 大卡主按钮：一边开 GPS 记录，一边把这条路线挂到这次记录上
   $$('[data-start-this]').forEach(b => b.onclick = e => {
@@ -1274,11 +1304,46 @@ function render() {
   renderWeather();
 }
 
+$('[data-scenes]').onclick = chooseScene;
+const walkButton = $('.walk-launch');
+function walkAction() {
+  if (GPS.active) return GPS.paused ? 'paused' : 'live';
+  if (state.tab !== 'today') return 'home';
+  return window.scrollY > 1 ? 'top' : 'start';
+}
+const walkLabels = {
+  start:['随便走走','随便走走，开始记录散步'],
+  home:['回首页','回到首页'],
+  top:['回顶部','回到首页顶部'],
+  live:['散步中','返回正在记录的散步'],
+  paused:['已暂停','返回已暂停的散步']
+};
+function updateWalkButton() {
+  const action = walkAction();
+  if (walkButton.dataset.action === action) return;
+  walkButton.dataset.action = action;
+  const [label,description] = walkLabels[action];
+  $('span',walkButton).textContent = label;
+  walkButton.setAttribute('aria-label',description);
+}
+walkButton.onclick = () => {
+  if (GPS.starting || GPS.transition) return;
+  const action = walkAction();
+  if (GPS.active) return restoreWalk();
+  if (action === 'home') return $('.brand').click();
+  if (action === 'top' || walkButton.dataset.action !== 'start') {
+    window.scrollTo(0,0);
+    updateWalkButton();
+    return;
+  }
+  openGpsRecord();
+};
+
 $$('[data-tab]').forEach(t => t.onclick = event => {
   event.preventDefault();
   state.tab = t.dataset.tab;
-  render();
   window.scrollTo(0, 0);
+  render();
 });
 
 $('#sheet').addEventListener('click', e => {
@@ -1307,6 +1372,7 @@ document.addEventListener('visibilitychange', () => {
   if (!bar) return;
   let ticking = false;
   const apply = () => {
+    updateWalkButton();
     bar.classList.toggle('compact', window.scrollY > 56);
     ticking = false;
   };
@@ -1317,10 +1383,6 @@ document.addEventListener('visibilitychange', () => {
   }, { passive: true });
   apply();
 })();
-
-// Account button in topbar
-const topbarAccount = $('#topbar-account');
-if (topbarAccount) topbarAccount.onclick = openAuth;
 
 // Resolve the session before onboarding or loading any private history.
 async function bootWalker() {

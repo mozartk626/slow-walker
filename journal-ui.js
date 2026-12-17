@@ -321,18 +321,19 @@ function openHomePicker() {
 /* ---------------- 个人页 ---------------- */
 function renderProfile() {
   const p = journal.profile || {};
-  const u = account.user || {};
   const st = walkStats();
   const signedIn = account.status === 'signed-in';
   const pronoun = p.dog_sex === 'female' ? '她' : p.dog_sex === 'male' ? '他' : localDogPronoun();
 
   const avatar = photoURL(p.dog_photo_path);
-  const owner = photoURL(p.avatar_path);
+  const person = walkerName();
+  const dog = p.dog_name || localDogName() || '我的狗狗';
+  const accountLabel = signedIn ? '账号与同步' : account.status === 'pending' ? '确认邮箱' : '登录';
 
   return `
-  <div class="walk-intro">
+  <div class="walk-intro profile-head">
     <h1>我的</h1>
-    <p>把一起走过的日子收在这里。</p>
+    <button data-account>${accountLabel} ›</button>
   </div>
   <div class="section">
     <div class="dog-card">
@@ -344,8 +345,8 @@ function renderProfile() {
           </div>`}
       </button>
       <div class="dog-meta">
-        <p class="dog-name">${escapeHTML(p.dog_name || localDogName() || '我的狗狗')}</p>
-        <p class="dog-sub">${[escapeHTML(p.dog_breed || ''), p.dog_weight ? p.dog_weight + ' kg' : '', p.dog_sex === 'female' ? '女孩' : p.dog_sex === 'male' ? '男孩' : ''].filter(Boolean).join(' · ') || '在「狗狗资料」补充小习惯'}</p>
+        <p class="dog-name">${escapeHTML(person || '我')} <i>&amp;</i> ${escapeHTML(dog)}</p>
+        ${p.dog_breed ? `<p class="dog-sub">${escapeHTML(p.dog_breed)}</p>` : ''}
         ${p.bio ? `<p class="dog-bio">${escapeHTML(p.bio)}</p>` : ''}
       </div>
     </div>
@@ -354,7 +355,7 @@ function renderProfile() {
 
   <div class="journal-actions">
     <button data-preferences>散步偏好</button>
-    <button data-settings>狗狗资料与出发地</button>
+    <button data-settings>资料与出发地</button>
   </div>
   ${st.count ? `<div class="walk-stats">
     <span><strong>${st.count}</strong>次散步</span>
@@ -363,12 +364,16 @@ function renderProfile() {
   </div>` : ''}
   ${renderJournal()}
   <details class="settings" id="settings">
-    <summary>狗狗资料与出发地</summary>
+    <summary>资料与出发地</summary>
   <div class="section">
-    <h3>${pronoun}的资料</h3>
+    <label class="field">
+      <span>我的昵称（选填）</span>
+      <input id="p-display-name" maxlength="36" autocomplete="nickname" value="${escapeHTML(person)}" placeholder="怎么称呼你？">
+    </label>
+    <h3>狗狗资料</h3>
     <div class="form-grid">
       <label class="field">
-        <span>名字</span>
+        <span>狗狗的名字</span>
         <input maxlength="36" id="p-dog-name" type="text" value="${escapeHTML(p.dog_name || walkStorage.getItem('walk:dog_name') || '')}" placeholder="它叫什么">
       </label>
       <label class="field">
@@ -417,18 +422,7 @@ function renderProfile() {
   </div>
 
   </details>
-  <div class="section">${accountStripHTML()}</div>
-  ${signedIn ? `
-  <div class="section">
-    <h3>账号与同步</h3>
-    <div class="timeline">
-      <div class="tl-item">
-        <p class="tl-name">${u.email || ''}</p>
-        <p class="tl-meta">${account.syncState === 'synced' ? '路线标记已同步' : '路线标记同步待重试'}</p>
-      </div>
-    </div>
-    <button class="btn ghost full" data-signout-profile style="margin-top:12px">退出登录</button>
-  </div>` : `
+  ${signedIn ? '' : `
   <div class="section">
     <div class="note-box info">${icon('info')}<span>访客记录、照片和偏好只保存在此浏览器。登录后使用独立空间，退出后可再看访客记录。</span></div>
   </div>`}
@@ -495,6 +489,7 @@ function bindProfile() {
     try {
       const weightRaw = $('#p-dog-weight').value.trim();
       const patch = {
+        display_name: $('#p-display-name').value.trim() || null,
         dog_name: $('#p-dog-name').value.trim() || null,
         dog_breed: $('#p-dog-breed').value.trim() || null,
         dog_weight: weightRaw ? Number(weightRaw) : null,
@@ -505,6 +500,7 @@ function bindProfile() {
       if (!account.user) {
         // 未登录时先写本地
         try {
+          walkStorage.setItem('walk:display_name', patch.display_name || '');
           walkStorage.setItem('walk:dog_name', patch.dog_name || '');
           walkStorage.setItem('walk:dog_sex', patch.dog_sex);
           walkStorage.setItem('walk:dog_birth', patch.dog_birth || '');
@@ -546,12 +542,6 @@ function bindProfile() {
     }
   };
 
-  const out = $('[data-signout-profile]');
-  if (out) out.onclick = async () => {
-    await signOut();
-
-    render();
-  };
 }
 
 /* ---------------- 地点标记 ---------------- */
