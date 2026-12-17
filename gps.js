@@ -54,8 +54,16 @@ function refreshGpsFix(onReturn = false) {
   );
 }
 
+// A pair of zero-speed fixes at exactly the same anchor survives cloud sync.
+// A real outage or a manual resume always carries a segment boundary.
+function heldPosition(a,b) {
+  return !b.segmentStart && a.speed === 0 && b.speed === 0 &&
+    Number.isFinite(a.lat) && a.lat === b.lat && a.lng === b.lng &&
+    Date.parse(b.at) - Date.parse(a.at) >= 8000;
+}
+
 function trackBreak(a,b) {
-  return !!b.segmentStart || Date.parse(b.at) - Date.parse(a.at) > GPS_GAP_MS;
+  return !!b.segmentStart || (!heldPosition(a,b) && Date.parse(b.at) - Date.parse(a.at) > GPS_GAP_MS);
 }
 
 // Stabilize speed only within a continuous leg. A short median window resists
@@ -98,12 +106,13 @@ function walkIntervals(pts,rec) {
       Math.abs(gap-idle)<=Math.min(gap*.15,rec.elapsed>0?35:60) ? [i] : []);
     if(candidates.length===1) { pauses.add(candidates[0]); inferred.add(candidates[0]); }
   }
-  const intervals=gaps.filter((gap,i)=>i && !pauses.has(i) && Number.isFinite(gap) && gap>=0);
+  const intervals=gaps.filter((gap,i)=>i && !pauses.has(i) && !heldPosition(pts[i-1],pts[i]) && Number.isFinite(gap) && gap>=0);
   return {pauses,inferred,intervals};
 }
 
 // One entry per measured point. Never infer speed across pauses or GPS outages.
 function trackAnalysis(pts) {
+  const stops = new Map();
   const runs = [], turns = [], speeds = [null], breaks = [], suspect = [];
   let start = 0, windowStart = 0, lastTurn = -Infinity;
   const distances = [0];
@@ -111,6 +120,14 @@ function trackAnalysis(pts) {
     const p = pts[i], prev = pts[i-1];
     const delta = (Date.parse(p.at)-Date.parse(prev.at))/1000;
     const step = haversineM(prev,p);
+    if (heldPosition(prev,p)) {
+      stops.set(i,Math.round(delta));
+      speeds.push(null);
+      speeds[i-1] = null;
+      windowStart = i;
+      distances[i] = distances[i-1];
+      continue;
+    }
     const measured = Number.isFinite(p.speed) && p.speed >= 0;
     const disconnected = trackBreak(prev,p);
     const jump = !disconnected && (delta <= 0 || (delta > 0 && step > Math.max(4,delta*(measured ? 10 : MAX_INFERRED_MPS))));
@@ -147,6 +164,7 @@ function trackAnalysis(pts) {
     }
   }
   const filtered=smoothWalkSpeeds(pts,speeds);
+  for (const i of stops.keys()) filtered[i-1] = filtered[i] = 0;
   const boundaries=new Set(breaks);
   for(let i=1;i<filtered.length;i++) {
     if(boundaries.has(i)) continue;
@@ -157,7 +175,7 @@ function trackAnalysis(pts) {
     else runs.push({from:i-1,end:i,band});
 
   }
-  return {runs,turns,speeds:filtered,breaks,suspect};
+  return {runs,turns,speeds:filtered,breaks,suspect,stops};
 
 }
 
@@ -354,6 +372,29 @@ function walkVelocity(c) {
   return motion + weight * Math.max(-.9, Math.min(.9, gps-motion));
 }
 
+// Require repeated still readings. Keep only the first and most recent
+// confirmed time so a long stop adds neither distance nor hundreds of points.
+function recordStill(prev,p,time) {
+  if (!GPS.hold || time - GPS.stillAt > 6000) GPS.hold = {start:time};
+  const hold = GPS.hold;
+  GPS.stillAt = GPS.lastFixAt = time;
+  GPS.motionState = 'still';
+  GPS.lastStationary = {...prev,speed:0,at:p.at,segmentStart:false,resumed:false};
+  GPS.error = null;
+  if (time - hold.start < 8000) return;
+  if (!hold.saved) {
+    GPS.points.push({...GPS.lastStationary,at:new Date(hold.start).toISOString()},GPS.lastStationary);
+    hold.saved = true;
+  } else {
+    GPS.points[GPS.points.length-1] = GPS.lastStationary;
+  }
+  if (!GPS.batching && (!hold.savedAt || time - hold.savedAt >= 15000)) {
+    hold.savedAt = time;
+    saveDraft();
+    gpsOnUpdate();
+  }
+}
+
 function gpsOnPoint(pos) {
   if (!GPS.active || GPS.paused) return;
   const c = pos.coords;
@@ -376,18 +417,25 @@ function gpsOnPoint(pos) {
   GPS.motionState = c.motionSpeed === 0 ? 'still' : walking ? 'walking' : null;
   if (GPS.breakSegment || gap || !prev) GPS.stillAt = 0;
   if (!prev || GPS.breakSegment || gap) {
+    GPS.hold = null;
     p.segmentStart = !!prev;
     p.resumed = !!prev && !!GPS.breakSegment;
     GPS.breakSegment = false;
   } else {
     const step = haversineM(prev,p);
     const seconds = (time - Date.parse(prev.at))/1000;
-    if (GPS.motionState === 'still') {
-      GPS.stillAt = GPS.lastFixAt = time;
-      GPS.lastStationary = {...prev,speed:0,at:p.at};
-      GPS.error = null;
+    const reliable = Number.isFinite(c.speedAccuracy) && c.speedAccuracy >= 0 &&
+      c.speedAccuracy <= .5 && Number.isFinite(c.speed) && c.speed >= 0;
+    // Web Geolocation lacks native motion and speed uncertainty. Require
+    // repeated fixes near the same anchor, tighter still if speed is absent.
+    const webStill = !window.nativeWalk && c.speedAccuracy == null && !walking &&
+      p.accuracy > 0 && p.accuracy <= 20 &&
+      (p.speed == null ? step <= 1.5 : p.speed < .18 && step <= Math.min(5,p.accuracy));
+    if (webStill || GPS.motionState === 'still' || (reliable && !walking && p.speed != null && p.speed < .18)) {
+      recordStill(prev,p,time);
       return;
     }
+    GPS.hold = null;
     // Only the time since we last confirmed a stop can support movement.
     const movingSeconds = GPS.stillAt ? (time - GPS.stillAt)/1000 : seconds;
     if (!walking && GPS.stillAt && step > Math.max(5, movingSeconds * MAX_INFERRED_MPS)) return;
@@ -396,13 +444,10 @@ function gpsOnPoint(pos) {
     // Isolated teleports should not add distance or turn a walk into a sprint.
     if (step > Math.max(5, seconds * (p.speed == null ? MAX_INFERRED_MPS : 8))) return;
     const precision = Math.max(p.accuracy || 12, prev.accuracy || 12);
-    const reliable = Number.isFinite(c.speedAccuracy) && c.speedAccuracy >= 0 && c.speedAccuracy <= 0.5 && Number.isFinite(c.speed) && c.speed >= 0;
-    if (reliable && !walking && p.speed < 0.18) {
-      GPS.stillAt = time;
-      GPS.lastStationary = {...prev, speed:0, at:p.at};
-      GPS.lastFixAt = time;
-      return;
-    }
+    // Weak positions can zigzag faster than the reported walking speed.
+    // Reject the fix, not the next genuine turn, and never bridge a long gap.
+    if (precision > 8 && !walking && p.speed != null &&
+        step > Math.max(4, (p.speed + 1.1) * movingSeconds + 1)) return;
     if (reliable && step > Math.max(4, seconds * (p.speed + 1.8) + 1)) return;
     const minStep = precision <= 6 ? (p.speed == null ? 2 : reliable ? 0.85 : 1.25) : Math.min(7,precision * 0.28);
     const still = p.speed != null && p.speed < 0.15;

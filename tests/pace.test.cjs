@@ -123,7 +123,8 @@ test('precise stationary velocity rejects GPS wander without moving the restart 
   assert.equal(GPS.distanceM,0);
   gpsOnPoint(nativeFix(1,41));
   assert(Math.abs(GPS.distanceM-1)<.01);
-  assert(GPS.points[1].segmentStart);
+  assert(!GPS.points[1].segmentStart);
+  assert.equal(GPS.points.length,4);
 });
 test('one metre native steps preserve a short out and back and reject a side jump',()=>{
   const {GPS,gpsOnPoint,trackAnalysis}=setup();
@@ -209,4 +210,50 @@ test('resuming 82m away does not count the gap or carry over motion state',()=>{
   gpsOnPoint(assistedFix(92,1184,1,undefined));
   assert(Math.abs(GPS.distanceM-10)<.01);
   assert.equal(trackAnalysis(GPS.points).speeds[2],null);
+});
+
+test('a sniff stop stays continuous, adds no distance and never becomes a GPS outage',()=>{
+  const {GPS,gpsOnPoint,trackAnalysis,walkIntervals}=setup();
+  gpsOnPoint(assistedFix(0,0,1,1));
+  gpsOnPoint(assistedFix(5,5,1,1));
+  for(let i=6;i<=96;i++) gpsOnPoint(assistedFix(i%2?16:-6,i,2,0));
+  const saved=JSON.parse(JSON.stringify(GPS.points));
+  assert.equal(saved.length,4);
+  assert.equal(trackAnalysis(saved).stops.get(3),90);
+  assert(Math.abs(GPS.distanceM-5)<.01);
+  gpsOnPoint(assistedFix(10,101,1,1));
+  const analysis=trackAnalysis(GPS.points);
+  assert.equal(analysis.breaks.length,0);
+  assert.equal(analysis.speeds[3],0);
+  assert.equal(analysis.speeds[4],3.6);
+  assert(Math.abs(GPS.distanceM-10)<.01);
+  assert.equal(Math.max(...walkIntervals(GPS.points,{}).intervals),5);
+});
+test('a GPS loss at the same location is not a stop, even when both readings say still',()=>{
+  const {GPS,gpsOnPoint,trackAnalysis}=setup();
+  gpsOnPoint(assistedFix(0,0,0,0));
+  gpsOnPoint(assistedFix(0,90,0,0));
+  const a=trackAnalysis(GPS.points);
+  assert.equal(a.breaks.length,1);
+  assert.equal(a.stops.size,0);
+});
+test('weak fixes cannot turn a walking pace into a 48 metre sidestep in nine seconds',()=>{
+  const {GPS,gpsOnPoint}=setup();
+  gpsOnPoint(fix(0,0,1,14));
+  gpsOnPoint(fix(48,9,1,14));
+  gpsOnPoint(fix(10,10,1,14));
+  assert(Math.abs(GPS.distanceM-10)<.01);
+});
+test('web fixes without native motion can record a stop but never bridge a lock-screen gap',()=>{
+  for (const speed of [0,null]) {
+    const {GPS,gpsOnPoint,trackAnalysis}=setup();
+    gpsOnPoint(fix(0,0,1,12));
+    for(let i=1;i<=31;i+=3) gpsOnPoint(fix(i%2?1:-1,i,speed,12));
+    gpsOnPoint(fix(5,36,1,12));
+    gpsOnPoint(fix(5,96,speed,12));
+    const a=trackAnalysis(GPS.points);
+    assert.deepEqual([...a.stops.values()],[30]);
+    assert.equal(a.breaks.length,1);
+    assert(Math.abs(GPS.distanceM-5)<.01);
+  }
 });

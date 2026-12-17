@@ -148,6 +148,7 @@ async function reviewTrack(box, pts, analysis) {
     const speed = analysis.speeds[i];
     const text = clock + ' · ' + (analysis.pauses?.has(i) ?
       (analysis.inferred.has(i) ? '可能暂停后继续' : '暂停后继续') :
+      analysis.stops?.has(i) ? '停留约 '+analysis.stops.get(i)+' 秒' :
       speed == null ? '速度未知' : speed.toFixed(1)+' km/h');
     label.textContent = text;
     slider.setAttribute('aria-valuetext',text);
@@ -620,6 +621,8 @@ async function openTrackSummary(res) {
   const {pauses,inferred,intervals} = walkIntervals(pts,rec);
   analysis.pauses=pauses;
   analysis.inferred=inferred;
+  const stopped = [...analysis.stops.values()].reduce((total,seconds)=>total+seconds,0);
+  const stopText = stopped >= 60 ? Math.floor(stopped/60)+' 分 '+stopped%60+' 秒' : stopped+' 秒';
   const longest = intervals.reduce((a,b)=>Math.max(a,b),0);
   const incomplete = longest >= 60 || analysis.suspect.length > 0 ||
     (minutes >= 2 && pts.length < 2);
@@ -653,6 +656,7 @@ async function openTrackSummary(res) {
     </div>
 
     <div class="section">
+      ${stopped ? `<p class="gps-tip">停留 ${analysis.stops.size} 次，约 ${stopText} · 计入时长，不计距离</p>` : ''}
       ${pauses.size ? `<p class="gps-tip">${inferred.size?'推测有一次暂停':'暂停 '+pauses.size+' 次'}，暂停期间的位移未计入距离。</p>` : ''}
       ${incomplete ? `<div class="note-box warn" style="margin-bottom:10px">${icon('alert')}<span><b>轨迹可能不完整</b><br>${longest >= 60 ? '相邻定位点最长间隔 '+gapText+'。' : ''}${analysis.suspect.length ? '已跳过 '+analysis.suspect.length+' 段异常位移。' : ''}原记录距离仅供参考。</span></div>` : ''}
       <div class="track-map" id="track-map"></div>
