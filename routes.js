@@ -142,7 +142,7 @@ const Routes = (() => {
     return {
       id: `u-${uid}`,
       source: 'track',
-      title: (title || rec.note || '我走的一条').slice(0, 60),
+      title: (title || rec.note || uiText('我走的一条')).slice(0, 60),
       summary: `你自己走出来的路线，${minutes} 分钟，${(distanceM / 1000).toFixed(2)} km。`,
       mood: rec.mood ? [rec.mood] : [],
       distanceKm: Number((distanceM / 1000).toFixed(2)),

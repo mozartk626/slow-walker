@@ -1942,7 +1942,7 @@ body:not(.at-home) .brand::before {content:"‹";font:26px/1 sans-serif}
   height:calc(100svh - 70px - env(safe-area-inset-bottom));
   min-height:520px;color:#103f38;background:#c8e7df;
 }
-.bay .bay-art {position:absolute;inset:0;z-index:-2;width:100%;height:100%;max-height:none;object-fit:cover;object-position:50% 52%}
+.bay :is(.bay-art,.scene-next) {position:absolute;inset:0;z-index:-2;width:100%;height:100%;max-height:none;object-fit:cover;object-position:50% 52%}
 .bay.cloud .bay-art,.bay.unknown .bay-art {filter:saturate(.78)}
 .bay::before {content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(#f7ffed66,transparent 47%)}
 .bay.cloud::before,.bay.unknown::before {background:linear-gradient(#eef6f8cc,#e9f6f966 31%,transparent 56%)}
@@ -2058,13 +2058,12 @@ body:not(.at-home) .brand::before {content:"‹";font:26px/1 sans-serif}
 .bay .wx-locate {margin-top:0}
 .bay:has(.daily-note) #wx {margin-top:12px}
 .bay.photo {background:#243951;color:white}
-.bay.photo .bay-art {filter:none}
-.bay.photo::before,.bay.photo.night.rain::before {background:linear-gradient(#06162699,#12253a92 32%,transparent 65%,#06131b98)}
+.bay.photo :is(.bay-art,.scene-next) {filter:none;object-position:var(--focus,50%) center}
 .at-home:has(.bay.photo) .brand {color:white}
 .at-home:has(.bay.photo) .brand i {color:#ffcea6}
 .bay.photo h1,.bay.photo #wx {text-shadow:0 1px 6px #15263e}
 .bay.photo .bay-ground,.bay.photo .wx-line,.bay.photo button:not(.wx-refresh) {text-shadow:none}
-.scene-credit {position:absolute;bottom:77px;left:0;right:0;text-align:center;color:#fff;font-size:11px;text-shadow:0 1px 4px #000}
+.scene-credit {position:absolute;left:0;right:0;text-align:center;font-size:11px}
 .bay.quiet {background:linear-gradient(#fcf5e5,#f7e3cd);color:#214739}
 .bay.quiet.night {background:linear-gradient(#132e32,#275555);color:#fff9ee}
 .bay.quiet::before,.bay.quiet.night.rain::before {inset:49% 7% 14%;background:#f2bc7652;border-radius:50% 50% 45% 55% / 60% 55% 45% 40%;transform:rotate(-9deg)}
@@ -2100,3 +2099,89 @@ body:not(.at-home) .brand::before {content:"‹";font:26px/1 sans-serif}
 .bay.photo .daily-note {color:#fffaf2}
 .bay.photo .wx-refresh {text-shadow:0 1px 4px #061826}
 @media(max-height:730px){.bay.photo .wx-refresh {text-shadow:none}}
+
+/* Pull down on the artwork or use the same action with a tap or keyboard. */
+html:has(body.at-home),body.at-home {overscroll-behavior-y:none}
+.bay:has(.change-view) {touch-action:pan-x pinch-zoom}
+.bay .change-view {position:absolute;display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 12px;border:0;border-radius:24px;cursor:pointer;font:700 12px var(--font);white-space:nowrap}
+.bay .change-view span:not(:empty) {margin-left:5px}
+
+.at-home #main:has(.resume-btn) .scene-credit {bottom:224px}
+@media(max-height:530px) {
+  .bay:has(.change-view) {touch-action:auto}
+}
+.bay.ready .change-view svg {transform:rotate(180deg)}
+.bay .scene-credit {bottom:76px;color:#fff;line-height:1.4;text-shadow:0 1px 4px black,0 0 8px black}
+.bay.photo::before,.bay.photo.night.rain::before {background:linear-gradient(#061626a8,#12253aa6 32%,transparent 47%,transparent 68%,#06131bb0 91%)}
+.bay.illustration :is(.bay-art,.scene-next) {object-position:center 68%;filter:none}
+.bay.illustration .wx-refresh:has(+.wx-locate),.bay.illustration .wx-locate {display:inline-flex;vertical-align:middle;margin:0 2px;padding:0 8px}
+.bay.illustration .wx-locate {font-size:12px}
+.bay.illustration .bay-ground {display:flex;width:fit-content;margin:4px auto}
+.bay.illustration .bay-copy {top:calc(58px + env(safe-area-inset-top))}
+.bay.illustration .daily-note {line-height:1.28}
+.bay.illustration:has(.daily-note) #wx {margin-top:6px}
+@media(max-height:740px) {
+  .bay.illustration .bay-copy {top:calc(53px + env(safe-area-inset-top))}
+  .bay.illustration :is(.bay-art,.scene-next) {object-position:center 32%}
+  .bay.illustration .wx-refresh,.bay.illustration .wx-locate {font-size:10px;min-height:30px;padding:0 6px}
+  .bay.illustration .bay-ground {margin:2px auto}
+  .bay.illustration .daily-note {font-size:19px;line-height:1.18}
+}
+@media(max-height:620px) {
+  .bay.illustration .walk-together {display:none}
+  .bay.illustration .daily-note {font-size:16px}
+  .bay.illustration :is(.bay-art,.scene-next) {object-position:center 22%}
+}
+.bay.illustration:not(.night)::before {background:linear-gradient(#fff4ebae,#fff7ef55 28%,transparent 46%)}
+.bay.illustration.night:not([data-view="bay"])::before {background:linear-gradient(#112138cf,#11213897 32%,transparent 65%)}
+.bay.illustration.night.rain::before {background:linear-gradient(#112138cf,#1121389e 34%,#10274120 65%)}
+.at-home .topbar {pointer-events:none}
+.at-home .topbar .brand {pointer-events:auto}
+.bay .change-view {inset:calc(7px + env(safe-area-inset-top)) 12px auto auto;transform:none;margin:0;background:transparent;color:inherit}
+.bay.pulling .change-view {transform:translateY(5px)}
+.bay.ready .change-view {background:#14574b;color:#fff}
+@media (max-aspect-ratio: 1/2) {
+  .bay.illustration :is(.bay-art,.scene-next) {object-position:center bottom}
+}
+@media (min-aspect-ratio: 3/5) {
+  .bay.illustration :is(.bay-art,.scene-next) {object-position:center 55%}
+}
+.view-sources {margin-top:12px;font-size:12px;color:var(--ink-2)}
+.view-sources summary {cursor:pointer;padding:8px 0}
+.view-sources ul {padding:0;list-style:none}
+.view-sources li {display:flex;justify-content:space-between;gap:10px;margin:14px 0}
+.view-sources li a:last-child {flex:none}
+@media (prefers-reduced-motion:no-preference) {
+  .change-view,.change-view svg {transition:transform .2s,background .2s}
+
+}
+@media (max-height:780px), (min-aspect-ratio:1/2) {
+  .bay.illustration[data-view="bay"]:not(.night,.rain) .bay-art,
+  .bay.illustration:not(.night,.rain) [data-view="bay"] .scene-next {object-position:center 62%}
+}
+
+/* Keep the poem and its attribution readable over the sky. */
+.bay .daily-note {font-size:clamp(19px,5.5vw,24px);line-height:1.22;letter-spacing:.04em}
+.bay .daily-note:lang(en) {font:500 clamp(15px,4.55vw,21px)/1.22 Georgia,serif;letter-spacing:0;text-wrap:balance}
+.bay .verse-credit {font:600 11px/1.35 var(--font);letter-spacing:0;margin:5px 0 0;text-wrap:balance}
+/* Keep the weather in place when a note has no attribution. */
+.bay .daily-note:not(:has(+ .verse-credit)) {padding-bottom:20px}
+.bay .verse-credit cite {font-style:normal}
+.bay .verse-credit cite:lang(en) {font-style:italic}
+.bay.photo .verse-credit {text-shadow:0 1px 4px #061826}
+.bay .walk-together {margin-bottom:3px}
+@media(max-height:740px){
+ .bay .daily-note {font-size:17px}
+ .bay .daily-note:lang(en) {font-size:clamp(14px,4.4vw,17px)}
+ .bay .verse-credit {font-size:10px;margin-top:2px}
+}
+
+.bay .scene-reveal {
+  position:absolute;inset:0;z-index:-2;pointer-events:none;overflow:hidden;
+  clip-path:inset(0 0 100% 0);transform:translateY(-16px) scale(1.04);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .bay:not(.pulling):not(:has(.change-view:disabled)) .scene-reveal {
+    transition:clip-path .28s ease-out,transform .28s ease-out;
+  }
+}

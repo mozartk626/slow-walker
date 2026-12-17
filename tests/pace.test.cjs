@@ -59,7 +59,7 @@ test('Google map layers keep earlier legs and follow the replay cursor',()=>{
     setPath(path){this.path=path}
   }
   const paint=vm.runInNewContext(src.slice(src.indexOf('function paintGoogleTrack'),src.indexOf('function turnBadge'))+'\npaintGoogleTrack',
-    {google:{maps:{Polyline:Layer,Marker:Layer,SymbolPath:{CIRCLE:0}}},WALK_BANDS:[{color:'blue'},{color:'green'}]});
+    {uiText:label=>label,google:{maps:{Polyline:Layer,Marker:Layer,SymbolPath:{CIRCLE:0}}},WALK_BANDS:[{color:'blue'},{color:'green'}]});
   const layers={lines:[],turns:[]},pts=[1,2,3,4,5].map(lat=>({lat,lng:103.8}));
   const analysis={runs:[{from:0,end:2,band:0},{from:3,end:4,band:1}],turns:[2]};
   paint({},layers,pts,analysis,4);

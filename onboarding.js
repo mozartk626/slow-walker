@@ -51,7 +51,7 @@ function startOnboarding(edit = false) {
         </div>
       </div>` : `
       <div class="ob-step ob-welcome">
-        <div class="ob-art"><img src="art/welcome.webp" alt="Adagio 和树荫下的小黄蝶"></div>
+        <div class="ob-art"><img src="art/welcome.webp" alt="${uiText('Adagio 和树荫下的小黄蝶')}"></div>
         <form class="ob-body">
           <div class="welcome-heading">
             <div class="ob-logo"><img class="brand-mark" src="icon.svg?v=walk1" width="32" height="32" alt="">Slow <i>Walk</i></div>

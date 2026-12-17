@@ -20,38 +20,38 @@ function openLogWalk(routeId) {
     </div>
 
     <div class="detail-hero" style="padding-bottom:6px">
-      <h2>${escapeHTML(r.title)}</h2>
+      <h2>${escapeHTML(r.mine?r.title:uiText(r.title))}</h2>
       <p>${fmtDate(todayISO())} · ${r.distanceKm} km</p>
     </div>
 
     <div class="section">
-      <h3>走了多久</h3>
+      <h3>${uiText('走了多久')}</h3>
       <div class="chip-row" data-minutes-row>
         ${[20, 30, 45, 60, 90].map(m =>
-          `<button class="chip ${m === r.walkMin ? 'on' : ''}" data-min="${m}">${m} 分钟</button>`
+          `<button class="chip ${m === r.walkMin ? 'on' : ''}" data-min="${m}">${m} ${uiText('分钟')}</button>`
         ).join('')}
       </div>
     </div>
 
     <div class="section">
-      <h3>这趟是什么感觉</h3>
+      <h3>${uiText('这趟是什么感觉')}</h3>
       <div class="chip-row" data-mood-row>
         ${moods.map(m =>
-          `<button class="chip" data-logmood="${m.id}">${m.label}</button>`
+          `<button class="chip" data-logmood="${m.id}">${uiText(m.label)}</button>`
         ).join('')}
       </div>
     </div>
 
     <div class="section">
-      <h3>随手记</h3>
+      <h3>${uiText('随手记')}</h3>
       <textarea class="note-input" data-note rows="3"
-        placeholder="今天${(journal.profile && journal.profile.dog_sex === 'female') ? '她' : (journal.profile && journal.profile.dog_sex === 'male') ? '他' : localDogPronoun()}看到什么了？哪里特别好玩？"></textarea>
+        placeholder="${english()?'What caught your dog’s attention today?':`今天${(journal.profile && journal.profile.dog_sex === 'female') ? '她' : (journal.profile && journal.profile.dog_sex === 'male') ? '他' : localDogPronoun()}看到什么了？哪里特别好玩？`}"></textarea>
     </div>
 
     <p class="auth-err" id="log-err" role="alert"></p>
 
     <div class="actions" style="padding-bottom:8px">
-      <button class="btn primary full" data-save-walk>存下来</button>
+      <button class="btn primary full" data-save-walk>${uiText('存下来')}</button>
     </div>
   </div>`;
 
@@ -82,7 +82,7 @@ function openLogWalk(routeId) {
     const err = $('#log-err', sheet);
     err.textContent = '';
     save.disabled = true;
-    save.textContent = '保存中…';
+    save.textContent = uiText('保存中…');
     try {
       const note = $('[data-note]', sheet).value.trim();
       const wx = state.weather
@@ -93,9 +93,9 @@ function openLogWalk(routeId) {
       closeSheet();
       render();
     } catch (e) {
-      err.textContent = String((e && e.message) || e);
+      err.textContent = uiText(String((e && e.message) || e));
       save.disabled = false;
-      save.textContent = '存下来';
+      save.textContent = uiText('存下来');
     }
   };
 }
@@ -104,19 +104,19 @@ function openLogWalk(routeId) {
 function walkCardHTML(w) {
   const pronoun = (journal.profile && journal.profile.dog_sex === 'female') ? '她' : (journal.profile && journal.profile.dog_sex === 'male') ? '他' : localDogPronoun();
   const r = routeById(w.route_id);
-  const title = r ? r.title : (w.route_id || '和' + pronoun + '出门走走');
+  const title = r ? (r.mine?r.title:uiText(r.title)) : (w.route_id || (english()?'A walk together':'和' + pronoun + '出门走走'));
   const m = moodLabel(w.mood);
   return `
     <article class="walk-card">
       <div class="walk-top">
         <span class="walk-date">${fmtDate(w.walked_on)}</span>
-        ${w.minutes ? `<span class="walk-min">${w.minutes} 分钟</span>` : ''}
-        ${m ? `<span class="walk-mood">${m}</span>` : ''}
+        ${w.minutes ? `<span class="walk-min">${w.minutes} ${uiText('分钟')}</span>` : ''}
+        ${m ? `<span class="walk-mood">${uiText(m)}</span>` : ''}
       </div>
       <p class="walk-title">${escapeHTML(title)}</p>
       ${w.note ? `<p class="walk-note">${escapeHTML(w.note)}</p>` : ''}
       ${w.weather ? `<p class="walk-wx">${escapeHTML(w.weather)}</p>` : ''}
-      <button class="walk-del" data-del-walk="${w.id}" aria-label="删除">删除</button>
+      <button class="walk-del" data-del-walk="${w.id}" aria-label="${uiText('删除')}">${uiText('删除')}</button>
     </article>`;
 }
 
@@ -149,15 +149,16 @@ function isoDate(d) {
 /* 由生日算出「3 岁 5 个月」这样的显示文字 */
 function ageLabel(v) {
   const iso = toDateInput(v);
-  if (!iso) return '填了生日，这里会算出年龄';
+  if (!iso) return uiText('填了生日，这里会算出年龄');
   const b = new Date(iso + 'T00:00:00');
   if (isNaN(b.getTime())) return '';
   const now = new Date();
-  if (b > now) return '生日还没到呢';
+  if (b > now) return uiText('生日还没到呢');
   let months = (now.getFullYear() - b.getFullYear()) * 12 + (now.getMonth() - b.getMonth());
   if (now.getDate() < b.getDate()) months -= 1;
   const y = Math.floor(months / 12);
   const m = months % 12;
+  if (english()) return [y && y+' yr', (m || !y) && m+' mo'].filter(Boolean).join(' ');
   if (y <= 0) return `${m} 个月大`;
   return m ? `${y} 岁 ${m} 个月` : `${y} 岁`;
 }
@@ -205,7 +206,7 @@ function openHomePicker() {
         else walkStorage.removeItem(key);
       }
     } catch {
-      results.textContent = '浏览器无法保存设置，请检查存储权限。';
+      results.textContent = uiText('浏览器无法保存设置，请检查存储权限。');
       return;
     }
     dialog.close();
@@ -220,7 +221,7 @@ function openHomePicker() {
   function display(list) {
     results.innerHTML = list.map(([name],i) =>
       `<button class="ob-home-result" data-area="${i}">${escapeHTML(name)}</button>`).join('') ||
-      '<p class="ob-home-tip">没有匹配的区域。试试搜索附近的地铁站。</p>';
+      `<p class="ob-home-tip">${uiText('没有匹配的区域。试试搜索附近的地铁站。')}</p>`;
     $$('[data-area]',results).forEach(b => b.onclick = () => choose(list[Number(b.dataset.area)]));
   }
   let request = 0;
@@ -248,7 +249,7 @@ function openHomePicker() {
     }
     const label = nearestArea(lat,lng);
     results.innerHTML = `<div class="home-match"><strong>${escapeHTML(detail)}</strong>
-      <small>常用出发地区域 · ${escapeHTML(label)}</small>
+      <small>${english()?'Home area':'常用出发地区域'} · ${escapeHTML(label)}</small>
       <button data-confirm-home>${uiText('设为常用出发地')}</button></div>`;
     $('[data-confirm-home]',results).onclick = () => choose([label, lat, lng]);
   }
@@ -261,7 +262,7 @@ function openHomePicker() {
     results.textContent = uiText('正在定位…');
     navigator.geolocation.getCurrentPosition(({coords}) => {
       if (!valid() || current !== request) return;
-      const accuracy = coords.accuracy ? ` · 精度约 ${Math.ceil(coords.accuracy)} 米` : '';
+      const accuracy = coords.accuracy ? english()?` · ±${Math.ceil(coords.accuracy)} m`:` · 精度约 ${Math.ceil(coords.accuracy)} 米` : '';
       confirmPoint(coords.latitude,coords.longitude,uiText('当前位置')+accuracy);
     },failure,{enableHighAccuracy:true,timeout:10000,maximumAge:0});
   };
@@ -288,7 +289,7 @@ function openHomePicker() {
           results.textContent = uiText('没有收录这个邮编。请核对数字，或改用当前位置、街区。');
           return;
         }
-        confirmPoint(point.lat,point.lng,point.road || '新加坡 ' + query);
+        confirmPoint(point.lat,point.lng,point.road || uiText('新加坡 ') + query);
       } catch {
         if (valid() && current === request) results.textContent = uiText('邮编表加载失败，请重试或选择街区。');
       }
@@ -338,7 +339,7 @@ function renderProfile() {
   <div class="section">
     <div class="dog-card">
       <button class="dog-photo" data-dog-photo aria-label="${uiText('更换狗狗照片')}">
-        ${avatar ? `<img src="${avatar}" alt="${pronoun}的照片" style="object-position:center 25%">` : `
+        ${avatar ? `<img src="${avatar}" alt="${english()?'Dog photo':pronoun+'的照片'}" style="object-position:center 25%">` : `
           <div class="photo-empty">
             ${icon('paw')}
             <span>${signedIn ? uiText('添加照片') : uiText('登录加照片')}</span>
@@ -443,12 +444,12 @@ function bindProfile() {
   if (photoBox && fileInput) {
     photoBox.onclick = () => {
       if (!account.user) { openAuth(); return; }
-      if (confirm('头像会上传到公开图片存储，持有链接的人可以查看。继续吗？')) fileInput.click();
+      if (confirm(uiText('头像会上传到公开图片存储，持有链接的人可以查看。继续吗？'))) fileInput.click();
     };
     fileInput.onchange = async () => {
       const f = fileInput.files && fileInput.files[0];
       if (!f) return;
-      photoBox.innerHTML = `<div class="photo-empty"><span>上传中…</span></div>`;
+      photoBox.innerHTML = `<div class="photo-empty"><span>${uiText('上传中…')}</span></div>`;
       try {
         const old = journal.profile && journal.profile.dog_photo_path;
         const path = await uploadPhoto(f, 'dog');
@@ -456,7 +457,7 @@ function bindProfile() {
         if (old) await removePhoto(old);
         render();
       } catch (e) {
-        photoBox.innerHTML = `<div class="photo-empty"><span>失败，再试</span></div>`;
+        photoBox.innerHTML = `<div class="photo-empty"><span>${uiText('失败，再试')}</span></div>`;
         console.warn(e);
       }
     };
@@ -489,7 +490,7 @@ function bindProfile() {
     const err = $('#prof-err');
     err.textContent = '';
     saveBtn.disabled = true;
-    saveBtn.textContent = '保存中…';
+    saveBtn.textContent = uiText('保存中…');
     try {
       const weightRaw = $('#p-dog-weight').value.trim();
       const patch = {
@@ -513,7 +514,7 @@ function bindProfile() {
           if (patch.bio) walkStorage.setItem('walk:dog_bio', patch.bio);
         } catch {}
         journal.profile = patch;
-        saveBtn.textContent = '已保存（本机）';
+        saveBtn.textContent = uiText('已保存（本机）');
         setTimeout(() => { saveBtn.textContent = uiText('保存'); saveBtn.disabled = false; }, 1200);
         render();
         return;
@@ -536,11 +537,11 @@ function bindProfile() {
         walkStorage.setItem('walk:dog_name', patch.dog_name || '');
         walkStorage.setItem('walk:dog_sex', patch.dog_sex);
       } catch {}
-      saveBtn.textContent = '已保存';
+      saveBtn.textContent = uiText('已保存');
       setTimeout(() => { saveBtn.textContent = uiText('保存'); saveBtn.disabled = false; }, 1200);
       render();
     } catch (e) {
-      err.textContent = String((e && e.message) || e);
+      err.textContent = uiText(String((e && e.message) || e));
       saveBtn.disabled = false;
       saveBtn.textContent = uiText('保存');
     }
@@ -562,54 +563,54 @@ function openAddSpot(routeId) {
   <div class="sheet-inner">
     <div class="sheet-head">
       <button class="back" data-close aria-label="${uiText('返回')}">${icon('back')}</button>
-      <p class="sheet-title">标记一个地方</p>
+      <p class="sheet-title">${uiText('标记一个地方')}</p>
       <span style="width:34px"></span>
     </div>
 
     <div class="detail-hero" style="padding-bottom:6px">
-      <h2>${escapeHTML(r.title)}</h2>
-      <p>文字标记默认仅自己可见。添加照片需要主动选择公开。</p>
+      <h2>${escapeHTML(r.mine?r.title:uiText(r.title))}</h2>
+      <p>${uiText('文字标记默认仅自己可见。添加照片需要主动选择公开。')}</p>
     </div>
 
     <div class="section">
       <div class="spot-photo" data-spot-photo>
-        <div class="photo-empty">${icon('map')}<span>点这里拍照或选图</span></div>
+        <div class="photo-empty">${icon('map')}<span>${uiText('点这里拍照或选图')}</span></div>
       </div>
       <input type="file" accept="image/*" capture="environment" data-spot-file hidden>
     </div>
 
     <div class="section">
-      <h3>这是什么</h3>
+      <h3>${uiText('这是什么')}</h3>
       <div class="chip-row" data-kind-row>
         ${SPOT_KINDS.map(k =>
-          `<button class="chip ${k.id === 'photo' ? 'on' : ''}" data-kind="${k.id}">${k.label}</button>`
+          `<button class="chip ${k.id === 'photo' ? 'on' : ''}" data-kind="${k.id}">${uiText(k.label)}</button>`
         ).join('')}
       </div>
     </div>
 
     <div class="section">
       <label class="field">
-        <span>名字（可不填）</span>
-        <input id="spot-name" type="text" placeholder="例如 拐角那棵雨树">
+        <span>${uiText('名字（可不填）')}</span>
+        <input id="spot-name" type="text" placeholder="${uiText('例如 拐角那棵雨树')}">
       </label>
       <label class="field">
-        <span>说明</span>
+        <span>${uiText('说明')}</span>
         <textarea id="spot-note" class="note-input" rows="2"
-          placeholder="几点有阴凉？水碗在哪一侧？"></textarea>
+          placeholder="${uiText('几点有阴凉？水碗在哪一侧？')}"></textarea>
       </label>
     </div>
 
     <div class="section">
       <label class="switch-row">
         <input type="checkbox" data-shared>
-        <span>公开此标记和照片，其他人可查看</span>
+        <span>${uiText('公开此标记和照片，其他人可查看')}</span>
       </label>
     </div>
 
     <p class="auth-err" id="spot-err" role="alert"></p>
 
     <div class="actions" style="padding-bottom:8px">
-      <button class="btn primary full" data-save-spot>保存标记</button>
+      <button class="btn primary full" data-save-spot>${uiText('保存标记')}</button>
     </div>
   </div>`;
 
@@ -626,7 +627,7 @@ function openAddSpot(routeId) {
     if (!f) return;
     file = f;
     const url = URL.createObjectURL(f);
-    photoBox.innerHTML = `<img src="${url}" alt="预览">`;
+    photoBox.innerHTML = `<img src="${url}" alt="${uiText('预览')}">`;
   };
 
   $$('[data-kind]', sheet).forEach(b => b.onclick = () => {
@@ -639,7 +640,7 @@ function openAddSpot(routeId) {
     const err = $('#spot-err', sheet);
     err.textContent = '';
     save.disabled = true;
-    save.textContent = '保存中…';
+    save.textContent = uiText('保存中…');
     try {
       await addSpot({
         routeId: r.id,
@@ -651,9 +652,9 @@ function openAddSpot(routeId) {
       });
       openRoute(r.id);
     } catch (e) {
-      err.textContent = String((e && e.message) || e);
+      err.textContent = uiText(String((e && e.message) || e));
       save.disabled = false;
-      save.textContent = '保存标记';
+      save.textContent = uiText('保存标记');
     }
   };
 }
@@ -667,12 +668,12 @@ function spotCardHTML(s) {
       ${img ? `<div class="spot-img"><img src="${img}" alt="" loading="lazy"></div>` : ''}
       <div class="spot-body">
         <div class="spot-head">
-          <span class="spot-kind">${k.label}</span>
-          ${!s.shared ? '<span class="spot-private">仅自己</span>' : ''}
+          <span class="spot-kind">${uiText(k.label)}</span>
+          ${!s.shared ? `<span class="spot-private">${uiText('仅自己')}</span>` : ''}
         </div>
         ${s.name ? `<p class="spot-name">${escapeHTML(s.name)}</p>` : ''}
         ${s.note ? `<p class="spot-note">${escapeHTML(s.note)}</p>` : ''}
-        ${mine ? `<button class="spot-del" data-del-spot="${s.id}">删除</button>` : ''}
+        ${mine ? `<button class="spot-del" data-del-spot="${s.id}">${uiText('删除')}</button>` : ''}
       </div>
     </article>`;
 }
@@ -680,7 +681,7 @@ function spotCardHTML(s) {
 function bindSpotDeletes() {
   $$('[data-del-spot]').forEach(b => b.onclick = async e => {
     e.stopPropagation();
-    if (!confirm('删掉这个标记？')) return;
+    if (!confirm(uiText('删掉这个标记？'))) return;
     try {
       await deleteSpot(Number(b.dataset.delSpot));
       if (state.route) openRoute(state.route.id);
@@ -692,10 +693,10 @@ function bindWalkDeletes() {
   $$('[data-del-walk]').forEach(b => b.onclick = async e => {
     e.stopPropagation();
     e.preventDefault();
-    if (!confirm('删掉这条记录？')) return;
+    if (!confirm(uiText('删掉这条记录？'))) return;
     const label = b.textContent;
     b.disabled = true;
-    b.textContent = '删除中…';
+    b.textContent = uiText('删除中…');
     try {
       await deleteWalk(Number(b.dataset.delWalk));
       try { await loadTrackList(); } catch (err) {}
@@ -704,7 +705,7 @@ function bindWalkDeletes() {
       const msg = String((err && err.message) || err);
       b.disabled = false;
       b.textContent = label;
-      alert(/未登录/.test(msg) ? '这条在云端，先登录才能删。' : ('删除失败：' + msg));
+      alert(/未登录/.test(msg) ? uiText('这条在云端，先登录才能删。') : (uiText('删除失败：') + uiText(msg)));
     }
   });
 }

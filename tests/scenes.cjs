@@ -6,7 +6,7 @@ const fs=require('node:fs');
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM});
   try {
-    const page=await browser.newPage({viewport:{width:393,height:852}});
+    const page=await browser.newPage({hasTouch:true,viewport:{width:393,height:852}});
     page.setDefaultTimeout(4500);
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
@@ -17,7 +17,7 @@ const fs=require('node:fs');
     });
     const capture=async name=>{
       if(!process.env.PREVIEW)return;
-      await page.waitForTimeout(270);
+      await page.waitForTimeout(370);
       await page.screenshot({path:path.join(process.env.PREVIEW,name+'.png')});
     };
     await page.goto('https://walk.test/index.html');
@@ -37,8 +37,19 @@ const fs=require('node:fs');
       state.wxState='ok';
       render();
     });
-    assert(await page.evaluate(()=>dailyWalkNote(new Date(2026,11,17,23))===dailyWalkNote(new Date(2026,11,17,1)) &&
-      new Set(Array.from({length:31},(_,i)=>dailyWalkNote(new Date(2026,11,17+i)))).size===31));
+    for(const lang of ['zh','en']){
+      const deck=await page.evaluate(lang=>readings[lang],lang);
+      assert.equal(new Set(deck.map(p=>p[0])).size,61);
+      const poems=deck.filter(p=>p.length===3);
+      assert.equal(poems.length,30);
+      assert.equal(new Set(poems.map(p=>p[1]+p[2])).size,30);
+      const days=await page.evaluate(lang=>Array.from({length:61},(_,i)=>homeReading(new Date(2026,11,17+i),lang).entry[0]),lang);
+      assert.equal(new Set(days).size,61);
+      for(const poem of poems) {
+        assert.equal(poem.length,3);
+        assert.doesNotMatch(poem.join(''),lang==='en'?/[一-龥]/:/[A-Za-z]/);
+      }
+    }
     const settings=async()=>{
       await page.click('[data-tab=profile]');
       await page.click('[data-scenes]');
@@ -49,6 +60,12 @@ const fs=require('node:fs');
       await page.click('[data-tab=today]');
     };
     assert.equal(await page.locator('[data-scenes],.routes').count(),0);
+    const touch=await page.context().newCDPSession(page);
+    async function pull(distance){
+      for(const [type,dy] of [['touchStart',0],['touchMove',distance/2],['touchMove',distance],['touchEnd',0]]){
+        await touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:187,y:400+dy}]});
+      }
+    }
     const layouts={};
     for(const id of ['illustration','photo','quiet']){
       await settings();
@@ -61,8 +78,60 @@ const fs=require('node:fs');
       assert.equal(await page.locator('.daily-note').count(),1);
       await capture(id);
       if(process.env.PREVIEW)layouts[id]=await page.evaluate(()=>document.querySelector('.bay').outerHTML);
+      const line=()=>page.innerText('.daily-note');
+      const first=await line();
+      assert.equal(await page.innerText('[data-change-view]'),'');
+      if(id==='quiet'){
+        await pull(110);
+        await page.waitForFunction(old=>document.querySelector('.daily-note').innerText!==old,first);
+        await capture('quiet-next');
+        continue;
+      }
+      const src=()=>page.getAttribute('.bay-art','src');
+      const original=await src();
+      await pull(30);
+      await pull(-120);
+      assert.equal(await src(),original);
+      assert.equal(await line(),first);
+      const previous=new Set();
+      const count=id==='photo'?5:4;
+      if(id==='photo'){
+        await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:187,y:400}]});
+        await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:187,y:504}]});
+        await page.waitForSelector('.bay.ready');
+        await page.locator('.scene-next').evaluate(img=>img.decode());
+        assert.match(await page.locator('.scene-reveal').evaluate(el=>el.style.clipPath),/inset/);
+        await capture('pull');
+        await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:187,y:420}]});
+        await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        assert.equal(await src(),original);
+      }
+      for(let n=1;n<=count;n++){
+        const before=await src();
+        const oldLine=await line();
+        previous.add(before);
+        if(id==='photo'){
+          const height=await page.locator('.bay-art').evaluate(img=>img.naturalHeight);
+          assert.ok(height>=2200);
+        }
+        if(n===1) await pull(115);
+        else await page.click('[data-change-view]');
+        await page.waitForFunction(old=>document.querySelector('.bay-art').getAttribute('src')!==old,before);
+        await page.locator('.bay-art').evaluate(img=>img.decode());
+        assert.notEqual(await line(),oldLine);
+        assert.match(await page.innerText('#wx'),/Marine Parade/);
+        if(n===1){
+          const after=await src();
+          await page.click('[data-tab=profile]');
+          await page.click('[data-tab=today]');
+          assert.equal(await src(),after);
+        }
+        if(n<count)await capture(id+n);
+      }
+      assert.equal(previous.size,count);
+      assert.equal(await src(),original);
     }
-    if(process.env.PREVIEW)fs.writeFileSync(path.join(process.env.PREVIEW,'layouts.json'),JSON.stringify({layouts,...await page.evaluate(()=>({notes:walkNotes,header:document.querySelector('.topbar').outerHTML,nav:document.querySelector('.tabbar').outerHTML}))}));
+    if(process.env.PREVIEW)fs.writeFileSync(path.join(process.env.PREVIEW,'layouts.json'),JSON.stringify({layouts,...await page.evaluate(()=>({notes:verses,header:document.querySelector('.topbar').outerHTML,nav:document.querySelector('.tabbar').outerHTML}))}));
     await settings();
     await page.check('[name=language][value=en]');
     await save();
@@ -70,8 +139,64 @@ const fs=require('node:fs');
     assert.match(await page.innerText('.walk-together'),/With Adagio/);
     assert.doesNotMatch(await page.innerText('body'),/[一-龥]/);
     await capture('english');
+    assert.match(await page.innerText('.daily-note'),/[A-Za-z]/);
+    if(await page.locator('.verse-credit').count())assert.match(await page.innerText('.verse-credit'),/[A-Za-z]/);
+    await page.evaluate(()=>{
+      const date=new Date();
+      const calendar=homeReading(date);
+      const seen=new Set();
+      for(let i=0;i<61;i++){
+        const reading=homeReading(date);
+        seen.add(reading.entry[0]);
+        store.set('reading',reading.next);
+      }
+      if(seen.size!==61 || homeReading(date).entry[0]!==calendar.entry[0])throw Error('reading rotation');
+    });
+    assert.equal(await page.locator('[data-verse]').count(),0);
+    await settings();
+    await page.check('[name=scene][value=illustration]');
+    assert.equal(await page.locator('[name=drawing]').count(),0);
+    await page.evaluate(()=>store.set('view-illustration',4));
+    await save();
+    await page.waitForSelector('[data-view=bay]');
+    await capture('oil-en');
+    await settings();
+    await page.check('[name=scene][value=photo]');
+    await save();
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.reload();
+    await page.waitForSelector('.bay.photo');
+    assert.equal(await page.locator('.scene-reveal').count(),0);
+    await pull(110);
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.waitForSelector('.bay-art[src="art/views/orchid-path.jpg"]');
+    const latest=await page.innerText('.daily-note');
+    await page.reload();
+    await page.waitForSelector('.bay-art[src="art/views/orchid-path.jpg"]');
+    assert.equal(await page.innerText('.daily-note'),latest);
+    assert.match(await page.innerText('.scene-credit'),/Singapore Botanic Gardens/);
+    await settings();
+    await page.check('[name=scene][value=quiet]');
+    await save();
     await page.click('[data-tab=profile]');
     await capture('profile-en');
+    const hiddenPrompts = await page.evaluate(()=>{
+      const sheetText=html=>{
+        const box=document.createElement('div');
+        box.innerHTML=html;
+        return box.textContent;
+      };
+      const auth=[authFormHTML(true),authPendingHTML()].map(sheetText);
+      const gps=document.createElement('div');
+      gps.className='gps-hud';
+      document.body.append(gps);
+      gpsShowFatal('定位未获允许，这次没有开始记录。可以继续浏览路线，或在浏览器设置中允许位置后重试。');
+      const result=[...auth,gps.innerText,ageLabel(''),friendlyAuthError(new Error('invalid credentials')),uiText('定位权限已关闭'),uiText('同步中…')];
+      gps.remove();
+      return result.join(' ');
+    });
+    assert.match(hiddenPrompts,/Walk not started/);
+    assert.doesNotMatch(hiddenPrompts,/[一-龥]/);
     assert.doesNotMatch(await page.innerText('#main'),/[一-龥]/);
     await page.click('.walk-launch');
     for(const [width,height] of [[320,568],[375,667],[393,852]]) {
@@ -100,6 +225,6 @@ const fs=require('node:fs');
     await page.waitForSelector('.bay.quiet');
     assert.equal(await page.locator('.daily-note').count(),0);
     assert.deepEqual(errors,[]);
-    console.log('PASS home scene selection, 31 local dates and preference persistence');
+    console.log('PASS touch and tap gallery, persisted photos, 30 poems and 31 notes per language and preference persistence');
   } finally {await browser.close()}
 })();

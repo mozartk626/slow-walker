@@ -23,12 +23,12 @@ window.nativeWalk = (() => {
         GPS.batching = false;
         GPS.paused = wasPaused;
       }
-      GPS.error = reply.warning || (!reply.precise ? '请在系统设置中开启精确位置' : null);
+      GPS.error = reply.warning || (!reply.precise ? uiText('请在系统设置中开启精确位置') : null);
       if (restoring) return reply.running;
       if (!reply.running && !stop) {
         GPS.elapsed = gpsElapsedMs();
         GPS.paused = true;
-        GPS.error ||= '定位已停止，请点继续';
+        GPS.error ||= uiText('定位已停止，请点继续');
       }
       if (reply.rows.length) await saveDraft();
       gpsOnUpdate();
@@ -87,7 +87,7 @@ window.nativeWalk = (() => {
   }
   function poll() {
     if (GPS.active && !GPS.paused && !GPS.transition && !GPS.starting) {
-      receive().catch(() => { GPS.error='暂时无法读取定位点，正在重试'; gpsOnUpdate(); });
+      receive().catch(() => { GPS.error=uiText('暂时无法读取定位点，正在重试'); gpsOnUpdate(); });
     }
   }
   document.addEventListener('visibilitychange',poll);
@@ -123,16 +123,16 @@ window.walkMap = (() => {
     box = pane;
     height = h;
     count = GPS.points.length;
-    plugin.show({height:h,points:payload(GPS.points,trackAnalysis(GPS.points))}).catch(hide);
+    plugin.show({english:english(),height:h,points:payload(GPS.points,trackAnalysis(GPS.points))}).catch(hide);
   }
   new MutationObserver(update).observe(document.querySelector('#sheet'),{childList:true});
   window.addEventListener('resize',update);
   document.addEventListener('visibilitychange',update);
   async function review(pts,analysis,index) {
     try {
-      await plugin.show({review:true,points:payload(pts.slice(0,index+1),analysis),
-        title:index===pts.length-1 ? '散步路线' : '走到这里'});
-    } catch { alert('暂时无法打开地图，仍可在日记里回放轨迹。'); }
+      await plugin.show({english:english(),review:true,points:payload(pts.slice(0,index+1),analysis),
+        title:index===pts.length-1 ? uiText('散步路线') : uiText('走到这里')});
+    } catch { alert(uiText('暂时无法打开地图，仍可在日记里回放轨迹。')); }
   }
   return {update,hide,review};
 })();

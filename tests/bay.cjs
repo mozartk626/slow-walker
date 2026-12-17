@@ -28,7 +28,8 @@ const path=require('node:path');
       ['night',20,'Fair (Night)',26,0,'night'],
       ['wet-night',22,'Showers',26,0,'rain'],
       ['hot',13,'Fair & Warm',32,10,'day'],
-      ['small',12,'Heavy Thundery Showers',31,7,'rain']
+      ['small',12,'Heavy Thundery Showers',31,7,'rain'],
+      ['small-day',10,'Fair (Day)',28,3,'day']
     ]){
       if(name==='small')await page.setViewportSize({width:320,height:568});
       await page.emulateMedia({colorScheme:hour>=19?'dark':'light'});
@@ -40,7 +41,8 @@ const path=require('node:path');
         render();
       },{hour,forecast,airC,uv,image});
       await page.locator('.bay-art').evaluate(img=>img.decode());
-      assert.equal(await page.getAttribute('.bay-art','src'),'art/bay-'+image+'.webp');
+      assert.equal(await page.getAttribute('.bay-art','src'),'art/views/adagio-'+image+'.jpg');
+      if(name==='small-day')assert.match(await page.locator('.bay-art').evaluate(img=>img.currentSrc),/adagio-compact.jpg$/);
       assert.equal(await page.locator('.bay.night').count(),Number(hour>=19));
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
         document.querySelector('.walk-launch').getBoundingClientRect().bottom<=innerHeight));

@@ -420,7 +420,7 @@ function parkIdeas(parks, today = false) {
   </div>`;
   const limit = today ? 2 : 3;
   return `<section class="park-ideas">
-    <h3>${today ? '附近的散步去处' : uiText('也可以去这些公园')}</h3>
+    <h3>${today ? uiText('附近的散步去处') : uiText('也可以去这些公园')}</h3>
     <p>${uiText('NParks 宠物友好名录 · 距离按公园参考点估算，开放路段请看园方公告。')}</p>
     ${parks.slice(0,limit).map(card).join('')}
     ${parks.length > limit ? `<details><summary>${english()?'Show':'再看'} ${parks.length-limit} ${english()?'more':'个去处'}</summary>${parks.slice(limit).map(card).join('')}</details>` : ''}
@@ -569,13 +569,14 @@ function heroRouteCard(r, next) {
       <small>${uiText('同时开 GPS 记录 · 走完存成一条轨迹')}</small>
     </button>
     <button class="hero-nav" data-nav-this="${r.id}">${icon('nav')}${uiText('只开 Google Maps 导航')}</button>`}
-    ${visited ? `<p class="hero-note">${icon('check')}你们走过这条</p>` : ''}
+    ${visited ? `<p class="hero-note">${icon('check')}${uiText('你们走过这条')}</p>` : ''}
   </article>`;
 }
 
 function routeDescription(r) {
   const stops = r.waypoints.map(k => PLACES[k]?.name).filter(Boolean);
   if (!r.mine && r.verified === false && stops.length) return escapeHTML(stops.map(uiText).join(' → '));
+  if (english() && r.mine && /^你自己走出来的路线，/.test(r.summary)) return `Recorded walk · ${Number(r.walkMin)} min · ${Number(r.distanceKm)} km`;
   return escapeHTML(r.summary || '');
 }
 
@@ -609,6 +610,74 @@ function todayPool() {
 }
 
 // Local calendar days keep the same line across refreshes and daylight saving changes.
+// Each language has its own original excerpts, authors and titles.
+// Pipes indicate a line break for the phone layout.
+const verses = {
+  zh: [
+    ["行到水穷处，|坐看云起时。","王维","终南别业"],
+    ["采菊东篱下，|悠然见南山。","陶渊明","饮酒·其五"],
+    ["明月松间照，|清泉石上流。","王维","山居秋暝"],
+    ["相看两不厌，|只有敬亭山。","李白","独坐敬亭山"],
+    ["迟日江山丽，|春风花草香。","杜甫","绝句二首·其一"],
+    ["竹外桃花三两枝，|春江水暖鸭先知。","苏轼","惠崇春江晚景·其一"],
+    ["绿杨烟外晓寒轻，|红杏枝头春意闹。","宋祁","玉楼春"],
+    ["小荷才露尖尖角，|早有蜻蜓立上头。","杨万里","小池"],
+    ["沾衣欲湿杏花雨，|吹面不寒杨柳风。","志南","绝句"],
+    ["云淡风轻近午天，|傍花随柳过前川。","程颢","春日偶成"],
+    ["人闲桂花落，|夜静春山空。","王维","鸟鸣涧"],
+    ["山光悦鸟性，|潭影空人心。","常建","题破山寺后禅院"],
+    ["野旷天低树，|江清月近人。","孟浩然","宿建德江"],
+    ["两个黄鹂鸣翠柳，|一行白鹭上青天。","杜甫","绝句"],
+    ["稻花香里说丰年，|听取蛙声一片。","辛弃疾","西江月·夜行黄沙道中"],
+    ["山重水复疑无路，|柳暗花明又一村。","陆游","游山西村"],
+    ["莫听穿林打叶声，|何妨吟啸且徐行。","苏轼","定风波"],
+    ["春眠不觉晓，|处处闻啼鸟。","孟浩然","春晓"],
+    ["独坐幽篁里，|弹琴复长啸。","王维","竹里馆"],
+    ["留连戏蝶时时舞，|自在娇莺恰恰啼。","杜甫","江畔独步寻花·其六"],
+    ["好雨知时节，|当春乃发生。","杜甫","春夜喜雨"],
+    ["闲来无事不从容，|睡觉东窗日已红。","程颢","秋日偶成"],
+    ["梅子黄时日日晴，|小溪泛尽却山行。","曾几","三衢道中"],
+    ["青箬笠，绿蓑衣，|斜风细雨不须归。","张志和","渔歌子"],
+    ["梨花院落溶溶月，|柳絮池塘淡淡风。","晏殊","寓意"],
+    ["不知近水花先发，|疑是经冬雪未销。","张谓","早梅"],
+    ["微雨众卉新，|一雷惊蛰始。","韦应物","观田家"],
+    ["最爱湖东行不足，|绿杨阴里白沙堤。","白居易","钱塘湖春行"],
+    ["水晶帘动微风起，|满架蔷薇一院香。","高骈","山亭夏日"],
+    ["松风吹解带，|山月照弹琴。","王维","酬张少府"]
+  ],
+  en: [
+    ["And I shall have some peace there,|for peace comes dropping slow,","W. B. Yeats","The Lake Isle of Innisfree"],
+    ["Afoot and light-hearted|I take to the open road,","Walt Whitman","Song of the Open Road"],
+    ["My heart leaps up when I behold|A rainbow in the sky:","William Wordsworth","My Heart Leaps Up"],
+    ["The only other sound’s the sweep|Of easy wind and downy flake.","Robert Frost","Stopping by Woods on a Snowy Evening"],
+    ["To see a World in a Grain of Sand|And a Heaven in a Wild Flower","William Blake","Auguries of Innocence"],
+    ["A thing of beauty is a joy for ever:","John Keats","Endymion"],
+    ["Who has seen the wind?|Neither I nor you:","Christina Rossetti","Who Has Seen the Wind?"],
+    ["And then my heart with pleasure fills,|And dances with the daffodils.","William Wordsworth","I Wandered Lonely as a Cloud"],
+    ["I hear leaves drinking rain;","W. H. Davies","The Rain"],
+    ["I loafe and invite my soul,","Walt Whitman","Song of Myself"],
+    ["To make a prairie it takes a clover|and one bee,","Emily Dickinson","To make a prairie"],
+    ["There will come soft rains|and the smell of the ground,","Sara Teasdale","There Will Come Soft Rains"],
+    ["Come forth into the light of things,|Let Nature be your teacher.","William Wordsworth","The Tables Turned"],
+    ["The fog comes|on little cat feet.","Carl Sandburg","Fog"],
+    ["It is a beauteous evening,|calm and free,","William Wordsworth","It Is a Beauteous Evening"],
+    ["The rain is raining all around,|It falls on field and tree,","R. L. Stevenson","Rain"],
+    ["A Bird, came down the Walk -","Emily Dickinson","A Bird, came down the Walk"],
+    ["Season of mists|and mellow fruitfulness,","John Keats","To Autumn"],
+    ["The moon has a face|like the clock in the hall;","R. L. Stevenson","The Moon"],
+    ["I love to rise in a summer morn,|When the birds sing on every tree;","William Blake","The School Boy"],
+    ["Between the dark and the daylight,","H. W. Longfellow","The Children’s Hour"],
+    ["There is a pleasure|in the pathless woods,","Lord Byron","Childe Harold’s Pilgrimage"],
+    ["The world is so full|of a number of things,","R. L. Stevenson","Happy Thought"],
+    ["I went out to the hazel wood,|Because a fire was in my head,","W. B. Yeats","The Song of Wandering Aengus"],
+    ["No time to stand beneath the boughs|And stare as long as sheep or cows.","W. H. Davies","Leisure"],
+    ["The lark’s on the wing;","Robert Browning","Pippa Passes"],
+    ["The sea is calm to-night.","Matthew Arnold","Dover Beach"],
+    ["The lowing herd winds slowly|o’er the lea,","Thomas Gray","Elegy Written in a Country Churchyard"],
+    ["The Sun does arise,|And make happy the skies.","William Blake","The Ecchoing Green"],
+    ["Look at the stars! look,|look up at the skies!","G. M. Hopkins","The Starlight Night"]
+  ]
+};
 const walkNotes = [
   '慢一点。|这段时间只属于你们。',
   '松一松肩膀，|听听身旁的脚步声。',
@@ -642,13 +711,216 @@ const walkNotes = [
   '走走停停，|刚好够看一朵花。',
   '和你一起，|回家的路也值得慢慢走。'
 ];
-function dailyWalkNote(date = new Date()) {
-  const day = Date.UTC(date.getFullYear(),date.getMonth(),date.getDate()) / 86400000;
-  return (english() ? englishNotes : walkNotes)[((day % walkNotes.length) + walkNotes.length) % walkNotes.length];
+const englishNotes = [
+  "Slow down.|This time is yours.",
+  "Follow that nose.|See where it leads.",
+  "Take a breath.|Feel the air change.",
+  "Let the leash go slack.|Find a shared pace.",
+  "A familiar path.|A different sky.",
+  "Leave room|for a little detour.",
+  "Stop together.|Listen for birds.",
+  "No hurry today.|Just you two.",
+  "A little sunshine|on two happy faces.",
+  "Look up.|The leaves are dancing.",
+  "Let each sniff|last a little longer.",
+  "Take the shady side.|Stay a while.",
+  "A quiet street.|A wagging tail.",
+  "One soft step|after another.",
+  "Let the day settle|as you walk.",
+  "The long way home|can wait for you.",
+  "Look for a flower|you missed yesterday.",
+  "Be here together.|That’s enough.",
+  "Listen to the rhythm|of paws and shoes.",
+  "A small adventure|around the corner.",
+  "Let your shoulders drop.|Breathe out slowly.",
+  "The wind brings news.|Let them read it.",
+  "Follow the light|between the trees.",
+  "Every pause|is part of the walk.",
+  "Take a moment|to notice the sky.",
+  "Turn down the noise.|Tune in to each other.",
+  "Make a little room|for wonder.",
+  "Walk side by side.|Let the rest wait.",
+  "Find a bench.|Watch the world go by.",
+  "Stop for a flower.|Stay for the scent.",
+  "Even the way home|is worth taking slowly."
+];
+
+// Each day has its own starting point. Only completed changes advance the reading.
+function readingDeck(lang) {
+  const notes = lang==='en' ? englishNotes : walkNotes;
+  return notes.flatMap((text,i)=>[[text],...(verses[lang][i] ? [verses[lang][i]] : [])]);
 }
+const readings = {zh:readingDeck('zh'), en:readingDeck('en')};
+function homeReading(date=new Date(), lang=english()?'en':'zh') {
+  const day = Date.UTC(date.getFullYear(),date.getMonth(),date.getDate()) / 86400000;
+  const deck = readings[lang];
+  const saved = store.get('reading',null);
+  // Seven is coprime with 61 and avoids repeating yesterday’s first pull.
+  let index = ((day * 7) % deck.length + deck.length) % deck.length;
+  if (Number.isInteger(saved?.index) && deck[saved.index]) {
+    if (saved.day===day) index=saved.index;
+    else if (saved.index===index) index=(index+1)%deck.length;
+  }
+  return {entry:deck[index], next:{day,index:(index+1)%deck.length}};
+}
+function verseHTML([text,author,title]) {
+  const credit = author ? `<p class="verse-credit">${escapeHTML(author)} · <cite>${escapeHTML(title)}</cite></p>` : '';
+  return `<h1 class="daily-note">${text.split('|').map(escapeHTML).join('<br>')}</h1>${credit}`;
+}
+const scenePhotos = [
+  {src:'art/views/sentosa.jpg', focus:50, zh:'圣淘沙', en:'Sentosa', author:'Tirth Kesharia', url:'https://unsplash.com/photos/two-palm-trees-on-a-beach-with-a-body-of-water-in-the-background-VfNdZnjCRjI'},
+  {src:'art/views/orchid-path.jpg', focus:62, zh:'新加坡植物园', en:'Singapore Botanic Gardens', author:'Annie Spratt', url:'https://unsplash.com/photos/pathway-surrounded-by-plants-during-day-deHOEUf7X4M'},
+  {src:'art/views/reflections.jpg', focus:39, zh:'新加坡植物园', en:'Singapore Botanic Gardens', author:'Christian Anasco', url:'https://unsplash.com/photos/green-trees-beside-river-under-blue-sky-during-daytime-5FsBZaMNyOc'},
+  {src:'art/views/canna.jpg', focus:53, zh:'新加坡植物园', en:'Singapore Botanic Gardens', author:'Madhav Kurup', url:'https://unsplash.com/photos/yellow-canna-lily-by-pond-U_WgC0zQJYk'},
+  {src:'art/views/east-dusk.jpg', focus:52, zh:'东海岸公园', en:'East Coast Park', author:'Nguyen Thu Hoai', url:'https://unsplash.com/photos/park-near-body-of-water-IzuokvBbLfw'}
+];
+function bayArt(weather) { return `art/views/adagio-${weather}.jpg`; }
+const drawings = [
+  {kind:'bay'},
+  {kind:'shore', src:'art/views/adagio-shore.jpg'},
+  {kind:'trees', src:'art/views/adagio-trees.jpg'},
+  {kind:'meadow', src:'art/views/adagio-meadow.jpg'}
+];
+
+function photoSources() {
+  return scenePhotos.map(p => `<li><a href="${p.url}" target="_blank" rel="noopener">${english()?p.en:p.zh} · © ${p.author}</a>
+    <a href="https://unsplash.com/license" target="_blank" rel="noopener">Unsplash</a></li>`).join('');
+}
+
+// Save only the selected view, separately for each profile and style.
+function currentView(scene, weather) {
+  const views = scene==='photo' ? scenePhotos : scene==='illustration' ? drawings : [];
+  const saved = store.get('view-'+scene,0);
+  const selected = (scene==='photo' ? views.find(p=>p.src===saved) :
+    Number.isInteger(saved) && views[saved]) || views[0];
+  const src = selected?.src || (views.length ? bayArt(weather) : 'art/adagio.webp');
+  return {views, selected, src};
+}
+
+function scenePicture(selected,src,image) {
+  return `<picture>
+      ${selected?.kind==='bay' && image==='day' ? `<source media="(max-height:780px), (min-aspect-ratio:1/2)" srcset="${bayArt('compact')}">` : ''}
+      <img class="bay-art" style="--focus:${selected?.focus || 50}%" src="${src}" fetchpriority="high" alt="">
+    </picture>`;
+}
+
+function bindViewChange(bay) {
+  const button = bay.querySelector('[data-change-view]');
+  if (!button) return;
+  const scene = homeScene()[0];
+  const {views,selected} = currentView(scene);
+  const message = button.querySelector('span');
+  const owner = walkOwner();
+  const index = views.length ? (views.indexOf(selected)+1)%views.length : -1;
+  const upcoming = views[index];
+  const motion = matchMedia('(prefers-reduced-motion: no-preference)');
+  let start, ready = false, layer, loaded;
+  // Keep the next decoded picture behind the fixed weather and typography.
+  function prepare() {
+    if (loaded) return loaded;
+    const image = bayScene(state.weather).image;
+    layer = document.createElement('div');
+    layer.className = 'scene-reveal';
+    layer.dataset.view = upcoming.kind || scene;
+    layer.setAttribute('aria-hidden','true');
+    layer.innerHTML = scenePicture(upcoming,upcoming.src || bayArt(image),image);
+    const img = layer.querySelector('img');
+    img.className = 'scene-next';
+    img.fetchPriority = 'low';
+    bay.append(layer);
+    loaded = img.decode().then(()=>true,()=>false);
+    return loaded;
+  }
+  function reveal(progress) {
+    const hidden = (1-progress)*100;
+    layer.style.clipPath = `inset(0 0 ${hidden}% 0)`;
+    layer.style.transform = `translateY(${-hidden*.16}px) scale(${1+hidden*.0004})`;
+  }
+  function reset() {
+    start = null;
+    ready = false;
+    bay.classList.remove('pulling','ready');
+    if (layer && !button.disabled) reveal(0);
+    message.textContent = '';
+  }
+  async function next() {
+    if (button.disabled || !bay.isConnected) return;
+    start=null;
+    ready=false;
+    button.disabled = true;
+    bay.classList.remove('pulling','ready');
+    message.textContent = '';
+    if (upcoming && !await prepare()) {
+      layer.remove();
+      layer = loaded = null;
+      button.disabled = false;
+      message.textContent = english()?'Tap to retry':'点按重试';
+      return;
+    }
+    if (!bay.isConnected || walkOwner()!==owner) return;
+    if (upcoming && motion.matches) {
+      // Settle from the current finger position, or from the top for a tap.
+      const from = getComputedStyle(layer);
+      const frame = {clipPath:from.clipPath,transform:from.transform};
+      reveal(1);
+      const animation = layer.animate([frame,{clipPath:layer.style.clipPath,transform:layer.style.transform}],
+        {duration:420,easing:'cubic-bezier(.2,.72,.18,1)'});
+      await animation.finished.catch(()=>{});
+      if (!bay.isConnected || walkOwner()!==owner) return;
+    }
+    const focused = document.activeElement===button;
+    if (upcoming) {
+      const value = scene==='photo' ? views[index].src : index;
+      store.set('view-'+scene,value);
+      if (store.get('view-'+scene,-1)!==value) {
+        button.disabled=false;
+        reset();
+        message.textContent=english()?'Storage unavailable':'无法保存设置';
+        return;
+      }
+    }
+    const hasNote = bay.querySelector('.daily-note');
+    if (hasNote) store.set('reading',homeReading().next);
+    render();
+    const updated = document.querySelector('.bay');
+    if (hasNote && motion.matches) {
+      updated.querySelectorAll('.daily-note,.verse-credit').forEach(el=>
+        el.animate([{opacity:0,transform:'translateY(-5px)'},{opacity:1,transform:'none'}],{duration:240}));
+    }
+    if (focused) updated.querySelector('[data-change-view]')?.focus({preventScroll:true});
+  }
+  if (upcoming && motion.matches) prepare();
+  button.onclick = next;
+  bay.addEventListener('touchstart',e=>{
+    if (button.disabled) return;
+    if (e.touches.length!==1 || scrollY>0 || e.target.closest('a,button,input')) return reset();
+    start = {clientX:e.touches[0].clientX,clientY:e.touches[0].clientY};
+  },{passive:true});
+  bay.addEventListener('touchmove',e=>{
+    if (!start || e.touches.length!==1 || innerHeight<531) return reset();
+    const dy=e.touches[0].clientY-start.clientY;
+    const dx=e.touches[0].clientX-start.clientX;
+    if (dy < -8 || Math.abs(dx)>Math.max(12,dy)) return reset();
+    if (dy<=0) return reset();
+    if (e.cancelable) e.preventDefault();
+    ready = dy>=72;
+    bay.classList.add('pulling');
+    if (upcoming && motion.matches) {
+      prepare();
+      reveal(Math.min(.86,dy/180));
+    }
+    bay.classList.toggle('ready',ready);
+  },{passive:false});
+  bay.addEventListener('touchcancel',reset);
+  bay.addEventListener('touchend',()=>{
+    if (ready) next();
+    else if (!button.disabled) reset();
+  });
+}
+
 const homeScenes = [
-  ['illustration','天气插画','滨海湾 · 随天气和日夜变化','art/bay-day.webp'],
-  ['photo','当地实景','新加坡 · 东海岸公园的傍晚','art/sg-east-coast.webp'],
+  ['illustration','散步插画','滨海湾随天气变化',bayArt('day')],
+  ['photo','自然实景','新加坡自然风光',scenePhotos[0].src],
   ['quiet','留白','Adagio 和一只小黄蝶','art/adagio.webp']
 ];
 function homeScene() {
@@ -660,6 +932,7 @@ function chooseScene() {
   panel.className = 'scene-panel';
   panel.setAttribute('aria-labelledby','scene-heading');
   const chosen = homeScene()[0];
+
   panel.innerHTML = `<form method="dialog">
     <header><h2 id="scene-heading">${uiText('显示设置')}</h2><button value="cancel" aria-label="${uiText('关闭')}">×</button></header>
     <fieldset class="language"><legend>语言 / Language</legend>
@@ -671,11 +944,13 @@ function chooseScene() {
       <img src="${src}" alt=""><span><strong>${uiText(title)}</strong><small>${uiText(desc)}</small></span>
       <input type="radio" name="scene" value="${id}" ${id===chosen?'checked':''}>
     </label>`).join('')}
-    <label class="note-choice"><span><strong>${uiText('每日寄语')}</strong><small>${uiText('每天换一句，按本地日期更新')}</small></span>
+    <label class="note-choice"><span><strong>${english()?'Poems & notes':'诗句与寄语'}</strong><small>${english()?'A fresh line each day. Pull for another.':'每天一句，下拉再读一句'}</small></span>
       <input type="checkbox" name="notes" ${store.get('notes',true)?'checked':''}></label>
     <button class="ob-cta" value="save">${uiText('完成')}</button>
-    <small>${uiText('实景为摄影作品，天气以实测数据为准。')}<br>
-    <a href="https://commons.wikimedia.org/wiki/File:East_Coast_Park_Beach_as_the_sun_sets_in_Singapore.jpg" target="_blank" rel="noopener">© AnamikaWrites</a> · ${uiText('调整尺寸及裁切')} · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></small>
+    <details class="view-sources"><summary>${english()?'Photo credits':'摄影作品与授权'}</summary>
+      <small>${uiText('实景为摄影作品，天气以实测数据为准。')} ${uiText('调整尺寸及裁切')}</small>
+      <ul>${photoSources()}</ul>
+    </details>
   </form>`;
   document.body.append(panel);
   panel.onclose=()=>{
@@ -695,20 +970,25 @@ function renderToday() {
   const dogName = journal.profile?.dog_name || localDogName();
   const caution = state.weather?.rainRisk > 0.5 || pawRisk(state.weather);
   const {night,tone,image} = bayScene(state.weather);
-  const [scene,,,src] = homeScene();
+  const [scene] = homeScene();
+  const {views,selected,src} = currentView(scene,image);
   const warning = state.weather?.rainMm > 0 ? uiText('等雨停了再走吧。') :
     state.weather?.rainRisk > 0.5 ? uiText('预报有雨，晚点走？') : caution ? uiText('晚点再走吧。') : '';
-  const note = store.get('notes',true) && !warning ? dailyWalkNote() : '';
+  const note = store.get('notes',true) && !warning;
   const dog = dogName ? `<span>${escapeHTML(dogName)}</span>` : '';
   return `
-  <section class="walk-invite bay ${night ? 'night' : ''} ${tone} ${scene}">
-    <img class="bay-art" src="${scene==='illustration' ? 'art/bay-'+image+'.webp' : src}" fetchpriority="high" alt="">
+  <section class="walk-invite bay ${night ? 'night' : ''} ${tone} ${scene}" data-view="${selected?.kind || scene}">
+    ${scenePicture(selected,src,image)}
     <div class="bay-copy">
-      ${note ? `<p class="walk-together">${dog ? english() ? 'With '+dog : '和 '+dog+' 一起' : uiText('今天的散步')}</p><h1 class="daily-note">${note.split('|').join('<br>')}</h1>` :
+      ${note ? `<p class="walk-together">${dog ? english() ? 'With '+dog : '和 '+dog+' 一起' : uiText('今天的散步')}</p>${verseHTML(homeReading().entry)}` :
         `<h1>${dog ? dog+(english()?', ':'，') : ''}${warning || (night ? uiText('去散散步？') : uiText('出去走走？'))}</h1>`}
       <div id="wx" aria-live="polite"></div>
     </div>
-    ${scene==='photo'?`<small class="scene-credit">${english()?"East Coast Park · Singapore":"新加坡 · 东海岸公园"}　© AnamikaWrites</small>`:''}
+    ${scene==='photo'?`<small class="scene-credit">${english()?selected.en:selected.zh} · © ${selected.author}</small>`:''}
+    ${views.length || note ? `<button type="button" class="change-view" data-change-view aria-label="${note ? (english()?'Next reading':'换一句') : (english()?'Change scenery':'换一张风景')}">
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      <span aria-live="polite"></span>
+    </button>` : ''}
   </section>
   `;
 }
@@ -764,7 +1044,7 @@ function renderExplore() {
       </summary>
       <div class="filters">
         ${routeFilters.map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${state.filters.has(k)}">${uiText(l)}</button>`).join('')}
-        ${activeFilters ? '<button class="filter-clear" data-filter-clear>清空条件</button>' : ''}
+        ${activeFilters ? `<button class="filter-clear" data-filter-clear>${uiText('清空条件')}</button>` : ''}
       </div>
     </details>
   </div>
@@ -810,11 +1090,11 @@ function exploreMap(list) {
     labels.push(best);
   }
   return `<section class="start-map">
-    <svg viewBox="0 0 320 228" aria-label="起点相对位置，北朝上">
+    <svg viewBox="0 0 320 228" aria-label="${uiText('起点相对位置，北朝上')}">
       ${points.map(([x,y],i) => `<line x1="${x}" y1="${y}" x2="${labels[i][0]}" y2="${labels[i][1]}" stroke="var(--forest)"/><circle cx="${x}" cy="${y}" r="2" fill="var(--forest)"/>`).join('')}
       ${labels.map(([x,y],i) => `<g tabindex="0" role="button" aria-label="${escapeHTML(entries[i].title)}" data-route="${entries[i].id}" transform="translate(${x} ${y})"><circle r="12"/><text y="4">${i+1}</text></g>`).join('')}
     </svg>
-    <p>起点示意 · 北朝上 · 点编号查看路线</p>
+    <p>${uiText('起点示意 · 北朝上 · 点编号查看路线')}</p>
     <div>${entries.map((r,i) => `<button data-route="${r.id}">${i+1} · ${escapeHTML(r.mine ? r.title : uiText(r.title))}</button>`).join('')}</div>
   </section>`;
 }
@@ -829,7 +1109,7 @@ function waypointPreview(r) {
   return `<div class="route-sketch"><svg viewBox="0 0 320 88" aria-hidden="true">
     <path d="${xy.map(([x,y],i) => (!i || points[i].segmentStart ? 'M' : 'L') + x + ',' + y).join(' ')}" fill="none" stroke="var(--forest)" stroke-width="3"/>
     ${(r.mine ? [xy[0], xy.at(-1)] : xy).map(([x,y]) => `<circle cx="${x}" cy="${y}" r="5"/>`).join('')}
-    </svg><span>${r.mine ? '已走轨迹' : '途经点示意'}</span></div>`;
+    </svg><span>${r.mine ? uiText('已走轨迹') : uiText('途经点示意')}</span></div>`;
 }
 
 function renderJournal() {
@@ -846,7 +1126,7 @@ function renderJournal() {
     ${autoSyncControl()}
     ${trackList.length ? trackListHTML() : ''}
     ${journal.walks.some(w => !w.track_id) ? walkLogHTML() : ''}
-    ${state.visited.size ? `<details class="walk-history"><summary>走过的路线 · ${state.visited.size}</summary>
+    ${state.visited.size ? `<details class="walk-history"><summary>${uiText('走过的路线')} · ${state.visited.size}</summary>
       ${ROUTES.filter(r => state.visited.has(r.id)).map(routeCard).join('')}</details>` : ''}`;
 }
 
@@ -856,14 +1136,14 @@ function trackListHTML() {
   const pending = (typeof localPendingCount !== 'undefined') ? localPendingCount : 0;
 
   const head = `<div class="block-head">
-    <h3>散步日记 <span class="h-count">${list.length}</span></h3>
+    <h3>${uiText('散步日记')} <span class="h-count">${list.length}</span></h3>
     ${pending > 0 ? `<span class="block-tag">${pending} ${english()?'local':'条在本机'}</span>` : ''}
   </div>`;
 
   if (!list.length) {
     return `<div class="block soft">
       ${head}
-      <div class="block-body"><div class="empty-soft">还没有单独记过的路线。下次出门点首页的「开始记录」，走完就有一条了。</div></div>
+      <div class="block-body"><div class="empty-soft">${uiText('还没有单独记过的路线。下次出门点首页的「开始记录」，走完就有一条了。')}</div></div>
     </div>`;
   }
 
@@ -881,13 +1161,13 @@ function trackListHTML() {
 
     return `
       <article class="track-card" data-track-uid="${escapeHTML(t.uid)}" tabindex="0" role="button">
-        <div class="track-thumb">${t.photos?.length ? '<img data-thumb alt="散步照片">' : icon('route')}</div>
+        <div class="track-thumb">${t.photos?.length ? `<img data-thumb alt="${uiText('散步照片')}">` : icon('route')}</div>
         <div class="track-meta">
           <p class="track-date">${dateLabel} <span>${timeLabel}</span> · ${trackStatus(t)}</p>
           <p class="track-stats">${dist} · ${t.minutes || 0} ${uiText('分钟')}${t.note ? ' · ' + escapeHTML(t.note) : ''}</p>
         </div>
 
-        <button class="track-del" data-del-track-uid="${escapeHTML(t.uid)}" aria-label="删除这条轨迹">${icon('x')}</button>
+        <button class="track-del" data-del-track-uid="${escapeHTML(t.uid)}" aria-label="${uiText('删除这条轨迹')}">${icon('x')}</button>
       </article>`;
   }).join('');
 
@@ -904,24 +1184,24 @@ function walkLogHTML() {
 
   if (!account.user) {
     return `<div class="block">
-      <div class="block-head"><h3>出门记录</h3></div>
+      <div class="block-head"><h3>${uiText('出门记录')}</h3></div>
       <div class="block-body">
-        <div class="empty-soft">登录后，每次出门都能记一笔 —— 路线、时长、心情、随手记都会存下来，换手机也在。</div>
+        <div class="empty-soft">${uiText('登录后每次出门都能记一笔。路线、时长、心情、随手记都会存下来，换手机也在。')}</div>
       </div>
     </div>`;
   }
 
   if (!ws.length) {
     return `<div class="block">
-      <div class="block-head"><h3>出门记录</h3></div>
+      <div class="block-head"><h3>${uiText('出门记录')}</h3></div>
       <div class="block-body">
-        <div class="empty-soft">还没有记过。打开任意一条路线，点「记一笔」就好。</div>
+        <div class="empty-soft">${uiText('还没有记过。打开任意一条路线，点「记一笔」就好。')}</div>
       </div>
     </div>`;
   }
 
   return `<div class="block">
-    <div class="block-head"><h3>出门记录 <span class="h-count">${ws.length}</span></h3></div>
+    <div class="block-head"><h3>${uiText('出门记录')} <span class="h-count">${ws.length}</span></h3></div>
     <div class="block-body">
       <div class="walk-list">${ws.map(walkCardHTML).join('')}</div>
     </div>
@@ -931,7 +1211,7 @@ function walkLogHTML() {
 /* ---------------- account strip ---------------- */
 function openGoogleNav(r) {
   const dest = routeStart(r);
-  if (!dest) { alert('还没有这条路线的起点。'); return; }
+  if (!dest) { alert(uiText('还没有这条路线的起点。')); return; }
   // A district reference point is not a navigation origin. Let Maps locate the walker.
   window.open(`https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lng}&travelmode=walking`, '_blank', 'noopener');
 }
@@ -965,7 +1245,7 @@ function openRoute(id, opts = {}) {
     // 自建路线没有地名途经点：用轨迹本身说一句话
     tl.push(`<div class="tl-item">
       <p class="tl-name">${uiText('你走出来的那条线')}</p>
-      <p class="tl-meta">${r.walkMin} 分钟 · ${r.distanceKm} km · ${(r.path || []).length} 个点</p>
+      <p class="tl-meta">${r.walkMin} ${uiText('分钟')} · ${r.distanceKm} km · ${(r.path || []).length} ${english()?'points':'个点'}</p>
     </div>`);
   }
   r.waypoints.forEach((w, i) => {
@@ -1141,6 +1421,7 @@ function render() {
   document.body.classList.toggle('at-home', state.tab === 'today');
   if (state.tab === 'today') {
     main.innerHTML = renderToday();
+    bindViewChange(main.querySelector('.bay'));
   } else if (state.tab === 'profile') {
     main.innerHTML = renderProfile();
   } else {
@@ -1272,7 +1553,7 @@ function render() {
     e.preventDefault();
     const rec = trackList.find(t => String(t.uid) === b.dataset.delTrackUid);
     if (!rec) return;
-    if (!confirm('删掉这条轨迹？删了就找不回来了。')) return;
+    if (!confirm(uiText('删掉这条轨迹？删了就找不回来了。'))) return;
     b.disabled = true;
     try {
       await deleteTrack({ id: rec.id, localId: rec.localId, source: rec.source, uid: rec.uid });
@@ -1281,7 +1562,7 @@ function render() {
     } catch (err) {
       b.disabled = false;
       const msg = String((err && err.message) || err);
-      alert(/未登录/.test(msg) ? '这条在云端，先登录才能删。' : ('删除失败：' + msg));
+      alert(/未登录/.test(msg) ? uiText('这条在云端，先登录才能删。') : (uiText('删除失败：') + uiText(msg)));
     }
   });
 
@@ -1290,7 +1571,7 @@ function render() {
   if (auto) auto.onchange = () => {
     if (!setAutoSync(auto.checked)) {
       auto.checked = autoSyncEnabled();
-      alert('浏览器无法保存自动同步设置。');
+      alert(uiText('浏览器无法保存自动同步设置。'));
       return;
     }
     if (auto.checked) retryTracks();
@@ -1298,18 +1579,18 @@ function render() {
   };
   const syncBtn = $('[data-sync-tracks]');
   if (syncBtn) syncBtn.onclick = async () => {
-    if (!confirm('将本账号未同步的 GPS 坐标、时间和日记上传到私人云端？照片仍保留在本机。')) return;
+    if (!confirm(uiText('将本账号未同步的 GPS 坐标、时间和日记上传到私人云端？照片仍保留在本机。'))) return;
     syncBtn.disabled = true;
-    syncBtn.textContent = '同步中…';
+    syncBtn.textContent = uiText('同步中…');
     try {
       const r = await TrackStore.syncToCloud();
       await loadTrackList();
       render();
-      if (r.failed) alert(`${r.done} 条同步好了，${r.failed} 条失败，稍后再试。`);
+      if (r.failed) alert(english()?`${r.done} synced, ${r.failed} failed. Try again later.`:`${r.done} 条同步好了，${r.failed} 条失败，稍后再试。`);
     } catch (e) {
       syncBtn.disabled = false;
       syncBtn.textContent = uiText('同步到云端');
-      alert(String((e && e.message) || e));
+      alert(uiText(String((e && e.message) || e)));
     }
   };
 
@@ -1367,7 +1648,7 @@ new MutationObserver(() => {
 
 // Do not show a guest's diary while a saved session is being restored.
 $('.shell').inert = $('.tabbar').inert = true;
-$('#main').innerHTML = '<div class="first-walk"><img src="art/hello.webp" alt=""><p>准备出门…</p></div>';
+$('#main').innerHTML = `<div class="first-walk"><img src="art/hello.webp" alt=""><p>${uiText('准备出门…')}</p></div>`;
 setInterval(() => { if (!document.hidden && !state.locating) loadWeather(); }, WX_INTERVAL);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && !state.locating) loadWeather();

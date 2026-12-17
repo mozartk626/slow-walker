@@ -60,7 +60,7 @@ function paintGoogleTrack(map, layers, pts, analysis, index) {
   for (; count<layers.lines.length;count++) layers.lines[count].setVisible(false);
   analysis.turns.forEach((i,n) => {
     const marker = layers.turns[n] ||= new google.maps.Marker({
-      position:{lat:+pts[i].lat,lng:+pts[i].lng},map,title:'可能的折返点',
+      position:{lat:+pts[i].lat,lng:+pts[i].lng},map,title:uiText('可能的折返点'),
       icon:{path:google.maps.SymbolPath.CIRCLE,scale:10,fillColor:'#253c39',fillOpacity:1,strokeColor:'white',strokeWeight:2},
       label:{text:'↶',color:'white',fontSize:'16px'}
     });
@@ -105,7 +105,7 @@ async function reviewTrack(box, pts, analysis) {
     if (window.nativeWalk) {
       const canvas = document.createElement('canvas');
       canvas.style.cssText = 'width:100%;height:100%;display:block';
-      canvas.setAttribute('aria-label','散步轨迹，北朝上');
+      canvas.setAttribute('aria-label',uiText('散步轨迹，北朝上'));
       box.replaceChildren(canvas);
       const w = box.clientWidth, h = box.clientHeight;
       const dpr = window.devicePixelRatio || 1;
@@ -125,13 +125,13 @@ async function reviewTrack(box, pts, analysis) {
         const lines = analysis.runs.filter(r=>r.from<i).map(r =>
           `<path d="M${positions.slice(r.from,Math.min(i,r.end)+1).join(' L')}" fill="none" stroke="${WALK_BANDS[r.band].color}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
         box.innerHTML = `<div class="route-sketch offline-track">
-          <svg viewBox="0 0 320 214" role="img" aria-label="GPS 轨迹，北朝上">
+          <svg viewBox="0 0 320 214" role="img" aria-label="${uiText('散步轨迹，北朝上')}">
             ${lines}
             ${isolated.filter(n=>n<=i).map(n=>`<circle cx="${xy[n][0]}" cy="${xy[n][1]}" r="3" style="fill:#847f7a;stroke:white;stroke-width:1"/>`).join('')}
             ${analysis.turns.filter(n=>n<=i).map(n=>turnBadge(...xy[n])).join('')}
             <circle cx="${xy[0][0]}" cy="${xy[0][1]}" r="5" style="stroke:#253c39"/>
             <circle cx="${xy[i][0]}" cy="${xy[i][1]}" r="6" style="fill:#ce5326;stroke:white"/>
-          </svg><span>GPS 轨迹 · 北朝上</span></div>`;
+          </svg><span>${uiText('散步轨迹，北朝上')}</span></div>`;
       };
       draw(pts.length-1);
     }
@@ -144,7 +144,7 @@ async function reviewTrack(box, pts, analysis) {
   const update = () => {
     const i = Number(slider.value);
     const date = new Date(pts[i].at);
-    const clock = Number.isFinite(date.getTime()) ? date.toLocaleTimeString('en-GB',{hour12:false}) : '第 '+(i+1)+' 点';
+    const clock = Number.isFinite(date.getTime()) ? date.toLocaleTimeString('en-GB',{hour12:false}) : english()?'Point '+(i+1):'第 '+(i+1)+' 点';
     const speed = analysis.speeds[i];
     const text = clock + ' · ' + (analysis.pauses?.has(i) ?
       (english() ? (analysis.inferred.has(i)?'Possible restart':'Resumed') : analysis.inferred.has(i) ? '可能暂停后继续' : '暂停后继续') :
@@ -197,7 +197,7 @@ async function openGpsRecord(routeId = null) {
     if (key !== draftKey()) { GPS.starting = false; return; }
   } catch {
     GPS.starting = false;
-    alert('无法读取上次散步，请检查本机存储后重试。');
+    alert(uiText('无法读取上次散步，请检查本机存储后重试。'));
     return;
   }
   gmap = null; gmapPath = null; gmapDot = null; gmapMarks = [];
@@ -289,7 +289,7 @@ function gpsShowFatal(msg) {
   if (!hud) return;
   hud.innerHTML = `
     <div class="gps-fatal">
-      <p>${escapeHTML(msg)}</p>
+      <p>${escapeHTML(uiText(msg))}</p>
       <button class="btn primary full" data-gps-close>${uiText('知道了')}</button>
     </div>`;
   const c = $('[data-gps-close]');
@@ -404,7 +404,7 @@ function gpsDrawCanvas() {
     ctx.fillStyle = '#9A8B80';
     ctx.font = '13px -apple-system, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('走起来就会画出轨迹', w / 2, h / 2);
+    ctx.fillText(uiText('走起来就会画出轨迹'), w / 2, h / 2);
     return;
   }
 
@@ -507,9 +507,9 @@ function updateFixStatus() {
   if (!st) return;
   const age = gpsFixAge();
   const stale = !GPS.paused && age >= GPS_RETRY_MS;
-  const message = GPS.paused ? GPS.error || uiText('已暂停 · 可继续或结束保存') :
+  const message = GPS.paused ? uiText(GPS.error) || uiText('已暂停 · 可继续或结束保存') :
     stale ? english() ? `Waiting ${Math.floor(age/1000)} s · Retrying` : '定位已等待 ' + Math.floor(age/1000) + ' 秒 · 正在重试' :
-    GPS.error || (!GPS.points.length ? uiText('正在定位…') :
+    uiText(GPS.error) || (!GPS.points.length ? uiText('正在定位…') :
       window.nativeWalk && GPS.motionState==='still' ? uiText('停留中 · 继续计时，不累计距离') :
       window.nativeWalk && GPS.motionState==='walking' ? uiText('记录中 · GPS + 步行辅助') :
       window.nativeWalk ? uiText('记录中 · GPS 定位') :
@@ -543,7 +543,7 @@ function gpsStopTimer() {
 
 /* ---------------- 路上拍照打点 ---------------- */
 async function gpsCapturePhoto(file) {
-  if (!GPS.active || !GPS.points.length) { alert('定位后再拍照吧。'); return; }
+  if (!GPS.active || !GPS.points.length) { alert(uiText('定位后再拍照吧。')); return; }
   const session = GPS.startedAt;
   const btn = $('[data-gps-photo]');
   btn.disabled = true;
@@ -553,7 +553,7 @@ async function gpsCapturePhoto(file) {
     GPS.photos.push(blob);
     await saveDraft();
     gpsOnUpdate();
-  } catch { alert('照片保存失败，请重试。'); }
+  } catch { alert(uiText('照片保存失败，请重试。')); }
   finally { btn.disabled = false; }
 }
 
@@ -564,7 +564,7 @@ async function changeNativeState(resume) {
     else await window.nativeWalk.pause();
     return true;
   } catch (e) {
-    GPS.error = e.message || '暂时无法更新定位，请重试';
+    GPS.error = e.message || uiText('暂时无法更新定位，请重试');
     gpsOnUpdate();
     return false;
   } finally { GPS.transition=false; }
@@ -605,10 +605,10 @@ async function gpsConfirmStop() {
   const note = $('#gps-title', overlay);
   if (note) note.oninput = () => { GPS.title = note.value; };
   const trash = $('[data-discard]', overlay);
-  if (trash) trash.onclick = () => { if (confirm('放弃本次轨迹和照片？')) discard(); };
+  if (trash) trash.onclick = () => { if (confirm(uiText('放弃本次轨迹和照片？'))) discard(); };
   $('[data-gps-done]', overlay).onclick = async () => {
     if (!hadPoints) return discard();
-    if ($('[data-gps-photo]').disabled) { alert('正在处理照片，请稍等。'); return; }
+    if ($('[data-gps-photo]').disabled) { alert(uiText('正在处理照片，请稍等。')); return; }
     $$('button', overlay).forEach(b => b.disabled = true);
     try {
       const auto = $('[data-auto-tracks]',overlay);
@@ -625,7 +625,7 @@ async function gpsConfirmStop() {
       await summary;
     } catch (e) {
       $$('button', overlay).forEach(b => b.disabled = false);
-      alert('请检查设备存储空间后重试。' + e.message);
+      alert(uiText('请检查设备存储空间后重试。') + uiText(e.message));
     }
   };
 }
@@ -726,7 +726,7 @@ async function openTrackSummary(res) {
       <button class="btn ghost full" data-postcard>${uiText('生成散步卡片')}</button>
       <div class="postcard" hidden>
         <p class="gps-tip">${uiText('卡片不含地点、轨迹、私人照片和日记。可长按保存。')}</p>
-        <img alt="散步卡片预览">
+        <img alt="${uiText('散步卡片预览')}">
         <a class="btn primary full" download="slow-walk.png">${uiText('保存图片')}</a>
       </div>
       <button class="btn ghost full" data-close>${uiText('完成')}</button>
@@ -740,7 +740,7 @@ async function openTrackSummary(res) {
 
   for (const blob of rec.photos || []) {
     const img = new Image();
-    img.alt = '散步照片';
+    img.alt = uiText('散步照片');
     img.onload = img.onerror = () => URL.revokeObjectURL(img.src);
     img.src = URL.createObjectURL(blob);
     $('.diary-photos', sheet).appendChild(img);
@@ -755,26 +755,26 @@ async function openTrackSummary(res) {
       preview.hidden = false;
       card.remove();
       preview.scrollIntoView({block:'center'});
-    } catch { card.textContent = '重新生成卡片'; card.disabled = false; }
+    } catch { card.textContent = uiText('重新生成卡片'); card.disabled = false; }
   };
   const saveRouteBtn = $('[data-save-route]', sheet);
   if (saveRouteBtn) {
     saveRouteBtn.onclick = async () => {
       saveRouteBtn.disabled = true;
-      saveRouteBtn.textContent = '保存中…';
+      saveRouteBtn.textContent = uiText('保存中…');
       try {
         const res = await Routes.saveFromTrack({
           id: rec.id, localId: rec.localId, source: rec.source || (rec.id ? 'cloud' : 'local'),
           uid: rec.uid, minutes, distance_m: distanceM, distanceM, note: rec.note,
           mood: rec.mood, points: pts
-        }, dateLabel + ' 散步');
-        saveRouteBtn.textContent = res && res.cloud ? '已存成路线 · 首页看得到' : '已存成路线（本机）';
+        }, dateLabel + uiText(' 散步'));
+        saveRouteBtn.textContent = res && res.cloud ? uiText('已存成路线 · 首页看得到') : uiText('已存成路线（本机）');
         render();
         setTimeout(() => { try { closeSheet(); } catch {} }, 800);
       } catch (e) {
         saveRouteBtn.disabled = false;
         saveRouteBtn.textContent = uiText('存成一条路线');
-        alert('存失败：' + String((e && e.message) || e));
+        alert(uiText('存失败：') + uiText(String((e && e.message) || e)));
       }
     };
   }
@@ -782,9 +782,9 @@ async function openTrackSummary(res) {
   const delBtn = $('[data-del-track]', sheet);
   if (delBtn) {
     delBtn.onclick = async () => {
-      if (!confirm('删掉这条轨迹？照片和记录不会恢复。')) return;
+      if (!confirm(uiText('删掉这条轨迹？照片和记录不会恢复。'))) return;
       delBtn.disabled = true;
-      delBtn.textContent = '删除中…';
+      delBtn.textContent = uiText('删除中…');
       try {
         await deleteTrack({
           id: rec.id,
@@ -799,8 +799,8 @@ async function openTrackSummary(res) {
       } catch (e) {
         delBtn.disabled = false;
         delBtn.textContent = uiText('删掉这一条');
-        const msg = String((e && e.message) || e);
-        alert(/未登录/.test(msg) ? '这条在云端，先登录才能删。' : ('删除失败：' + msg));
+        const msg = uiText(String((e && e.message) || e));
+        alert(/未登录/.test(msg) ? uiText('这条在云端，先登录才能删。') : (uiText('删除失败：') + uiText(msg)));
       }
     };
   }
@@ -809,7 +809,7 @@ async function openTrackSummary(res) {
   const box = $('#track-map', sheet);
   if (!box) return;
   if (!pts.length) {
-    box.innerHTML = `<div class="photo-empty">${icon('map')}<span>这条没有轨迹点</span></div>`;
+    box.innerHTML = `<div class="photo-empty">${icon('map')}<span>${uiText('这条没有轨迹点。')}</span></div>`;
     return;
   }
   await reviewTrack(box,pts,analysis);
@@ -835,9 +835,9 @@ async function walkPostcard(date, minutes, distance) {
   ctx.font = '38px sans-serif';
   ctx.fillText(date.split(' · ')[0], 750, 1008, 275);
   ctx.font = 'bold 73px sans-serif';
-  ctx.fillText('一起走了 ' + minutes + ' 分钟。', 64, 1152, 954);
+  ctx.fillText(uiText('一起走了 ') + minutes + uiText(' 分钟。'), 64, 1152, 954);
   ctx.fillStyle = '#a74426';
   ctx.font = '44px sans-serif';
-  ctx.fillText(distance + '   ·   今天，跟着鼻子走。', 66, 1264, 944);
+  ctx.fillText(distance + uiText('   ·   今天，跟着鼻子走。'), 66, 1264, 944);
   return canvas.toDataURL('image/png');
 }

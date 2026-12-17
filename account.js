@@ -112,7 +112,7 @@ async function initAccount() {
   } catch (e) {
     account.status = 'offline';
     account.syncState = 'local';
-    account.error = String((e && e.message) || e);
+    account.error = uiText(String((e && e.message) || e));
   }
   return account;
 }
@@ -170,7 +170,7 @@ async function signOut() {
     try {
       const result = await account.sb.auth.signOut({ scope: 'local' });
       if (result?.error) throw result.error;
-    } catch { alert('退出失败，请重试。'); return; }
+    } catch { alert(uiText('退出失败，请重试。')); return; }
   }
   account.user = null;
   account.pending = null;
@@ -222,14 +222,14 @@ async function signInWithGoogle() {
 
   const idToken = await new Promise((resolve, reject) => {
     const host2 = document.getElementById('gsi-fallback');
-    if (!host2) { reject(new Error('Google 登录容器不存在。')); return; }
+    if (!host2) { reject(new Error(uiText('Google 登录容器不存在。'))); return; }
     host2.innerHTML = '';
 
     google.accounts.id.initialize({
       client_id: cfg.googleClientId,
       callback: resp => {
         if (resp && resp.credential) resolve(resp.credential);
-        else reject(new Error('Google 没有返回凭据。'));
+        else reject(new Error(uiText('Google 没有返回凭据。')));
       },
       auto_select: false,
       cancel_on_tap_outside: false
@@ -240,7 +240,7 @@ async function signInWithGoogle() {
       text: 'continue_with', shape: 'rectangular', width: 320
     });
 
-    setTimeout(() => reject(new Error('没有完成 Google 登录。')), 120000);
+    setTimeout(() => reject(new Error(uiText('没有完成 Google 登录。'))), 120000);
   });
 
   if (form) form.style.display = '';
@@ -295,7 +295,7 @@ async function pullVisited() {
     account.lastSync = new Date();
   } catch (e) {
     account.syncState = 'error';
-    account.error = String((e && e.message) || e);
+    account.error = uiText(String((e && e.message) || e));
   }
 }
 
@@ -316,7 +316,7 @@ async function pushVisits(routeIds) {
     account.lastSync = new Date();
   } catch (e) {
     account.syncState = 'error';
-    account.error = String((e && e.message) || e);
+    account.error = uiText(String((e && e.message) || e));
   }
 }
 
@@ -343,7 +343,7 @@ async function toggleVisited(routeId) {
     }
   } catch (e) {
     account.syncState = 'error';
-    account.error = String((e && e.message) || e);
+    account.error = uiText(String((e && e.message) || e));
   }
 }
 
@@ -351,7 +351,7 @@ async function toggleVisited(routeId) {
 let authMode = 'signin';   // 'signin' | 'signup'
 
 function openAuth(mode) {
-  if (GPS.active && !account.user) { alert('请先结束这趟散步，再登录其他账号。'); return; }
+  if (GPS.active && !account.user) { alert(uiText('请先结束这趟散步，再登录其他账号。')); return; }
   if (mode === 'signin' || mode === 'signup') authMode = mode;
   const sheet = $('#sheet');
   const offline = account.status === 'offline';
@@ -376,7 +376,7 @@ function openAuth(mode) {
     const out = $('[data-signout]', sheet);
     if (out && GPS.active) {
       out.disabled = true;
-      out.textContent = '结束散步后可退出登录';
+      out.textContent = uiText('结束散步后可退出登录');
     } else if (out) out.onclick = async () => { await signOut(); closeSheet(); render(); };
     const done = $('[data-done]', sheet);
     if (done) done.onclick = closeSheet;
@@ -417,7 +417,7 @@ function openAuth(mode) {
     gmailBtn.disabled = true;
     const span = $('span', gmailBtn);
     const old = span ? span.textContent : '';
-    if (span) span.textContent = '正在连接…';
+    if (span) span.textContent = uiText('正在连接…');
     try {
       await signInWithGoogle();
       closeSheet();
@@ -432,7 +432,7 @@ function openAuth(mode) {
 
   const isSignup = authMode === 'signup';
   const submitLabel = isSignup ? uiText('注册') : uiText('登录');
-  const busyLabel = isSignup ? '注册中…' : '登录中…';
+  const busyLabel = isSignup ? uiText('注册中…') : uiText('登录中…');
 
   form.onsubmit = async e => {
     e.preventDefault();
@@ -443,11 +443,11 @@ function openAuth(mode) {
     err.textContent = '';
 
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-      err.textContent = '邮箱看起来不对。';
+      err.textContent = uiText('邮箱看起来不对。');
       return;
     }
     if (pw.length < 6) {
-      err.textContent = '密码至少 6 位。';
+      err.textContent = uiText('密码至少 6 位。');
       return;
     }
 
@@ -467,7 +467,7 @@ function openAuth(mode) {
       } catch (ex) {
         const raw = String((ex && ex.message) || '');
         if (/already registered|already exists|user already/i.test(raw)) {
-          err.innerHTML = '这个邮箱已经注册过了。<a href="#" data-tosignin style="color:var(--brick)">直接登录</a>';
+          err.innerHTML = english() ? 'Already registered. <a href="#" data-tosignin>Sign in</a>' : '这个邮箱已经注册过了。<a href="#" data-tosignin style="color:var(--brick)">直接登录</a>';
           const l = $('[data-tosignin]', err);
           if (l) l.onclick = ev => { ev.preventDefault(); authMode = 'signin'; openAuth(); };
         } else {
@@ -486,7 +486,7 @@ function openAuth(mode) {
     } catch (ex) {
       const raw = String((ex && ex.message) || '');
       if (/invalid login|invalid credentials/i.test(raw)) {
-        err.innerHTML = '邮箱或密码不对。还没有账号？<a href="#" data-tosignup style="color:var(--brick)">用这个邮箱注册</a>';
+        err.innerHTML = english() ? 'Incorrect email or password. <a href="#" data-tosignup>Create an account</a>' : '邮箱或密码不对。还没有账号？<a href="#" data-tosignup style="color:var(--brick)">用这个邮箱注册</a>';
         const link = $('[data-tosignup]', err);
         if (link) link.onclick = ev => {
           ev.preventDefault();
@@ -553,7 +553,7 @@ function authFormHTML(offline) {
         <input id="auth-pw" type="password"
                autocomplete="${isSignup ? 'new-password' : 'current-password'}"
                placeholder="${uiText('至少 6 位')}" ${offline ? 'disabled' : ''}>
-        ${isSignup ? '<span class="field-hint">请使用独立密码。</span>' : ''}
+        ${isSignup ? `<span class="field-hint">${uiText('请使用独立密码。')}</span>` : ''}
       </label>
 
       <p class="auth-err" id="auth-err" role="alert"></p>
@@ -587,7 +587,7 @@ function authProfileHTML() {
       <div class="note-box ${synced ? 'info' : 'caution'}">${icon(synced ? 'check' : 'alert')}
         <span>${english() ? (synced ? 'Walked routes synced'+(last?' · '+last:'') : 'Sync failed. Saved on this device. We’ll try again.') : synced
           ? `已走路线标记已同步${last ? `，最近一次 ${last}` : ''}。`
-          : `同步没成功：${account.error || '未知原因'}。记录还在本机，下次会再试。`}</span>
+          : `同步没成功：${account.error || uiText('未知原因')}。记录还在本机，下次会再试。`}</span>
       </div>
     </div>
 
@@ -608,24 +608,24 @@ function authProfileHTML() {
 }
 
 function authPendingHTML() {
-  const email = (account.pending && account.pending.email) || '你的邮箱';
+  const email = (account.pending && account.pending.email) || uiText('你的邮箱');
   return `
     <div class="detail-hero" style="padding-bottom:8px">
-      <h2>账号建好了</h2>
-      <p>还差最后一步：确认 ${email}</p>
+      <h2>${uiText('账号建好了')}</h2>
+      <p>${english()?'Confirm your email':'还差最后一步：确认'} ${escapeHTML(email)}</p>
     </div>
 
     <div class="section">
-      <div class="note-box caution">${icon('alert')}<span><b>现在需要点一下邮件里的确认链接。</b>
-      确认后请重新输入邮箱和密码登录。</span></div>
+      <div class="note-box caution">${icon('alert')}<span><b>${uiText('现在需要点一下邮件里的确认链接。')}</b>
+      ${uiText('确认后请重新输入邮箱和密码登录。')}</span></div>
     </div>
 
     <div class="section">
-      <h3>这段时间你的记录</h3>
+      <h3>${uiText('这段时间你的记录')}</h3>
       <div class="timeline">
         <div class="tl-item">
-          <p class="tl-name">本机已经记下 ${state.visited.size} 条路线</p>
-          <p class="tl-note">访客记录保留在这台设备上，登录后分开显示。</p>
+          <p class="tl-name">${english()?`Saved routes on this device · ${state.visited.size}`:`本机已经记下 ${state.visited.size} 条路线`}</p>
+          <p class="tl-note">${uiText('访客记录保留在这台设备上，登录后分开显示。')}</p>
         </div>
       </div>
     </div>
@@ -633,18 +633,18 @@ function authPendingHTML() {
     <p class="auth-err" id="auth-err" role="alert"></p>
 
     <div class="actions" style="padding-bottom:8px">
-      <button class="btn primary full" data-retry>已确认，去登录</button>
-      <button class="btn ghost full" data-done>先不用了</button>
+      <button class="btn primary full" data-retry>${uiText('已确认，去登录')}</button>
+      <button class="btn ghost full" data-done>${uiText('先不用了')}</button>
     </div>`;
 }
 
 function friendlyAuthError(e) {
   const m = String((e && e.message) || e || '');
-  if (/rate|too many|429|email rate limit/i.test(m)) return '邮件发得太频繁了，等一两分钟再试。';
-  if (/invalid login|invalid credentials/i.test(m)) return '邮箱或密码不对。';
-  if (/already registered|already exists|user already/i.test(m)) return '这个邮箱已经注册过了，直接登录。';
-  if (/password.*(short|least|6)/i.test(m)) return '密码至少 6 位。';
-  if (/network|fetch|failed to fetch/i.test(m)) return '网络不通，检查一下再试。';
-  if (/email.*confirm|not confirmed/i.test(m)) return '邮箱还没确认，找管理员确认一下。';
-  return m || '出了点问题，再试一次。';
+  if (/rate|too many|429|email rate limit/i.test(m)) return uiText('邮件发得太频繁了，等一两分钟再试。');
+  if (/invalid login|invalid credentials/i.test(m)) return uiText('邮箱或密码不对。');
+  if (/already registered|already exists|user already/i.test(m)) return uiText('这个邮箱已经注册过了，直接登录。');
+  if (/password.*(short|least|6)/i.test(m)) return uiText('密码至少 6 位。');
+  if (/network|fetch|failed to fetch/i.test(m)) return uiText('网络不通，检查一下再试。');
+  if (/email.*confirm|not confirmed/i.test(m)) return uiText('邮箱还没确认，找管理员确认一下。');
+  return uiText(m) || uiText('出了点问题，再试一次。');
 }

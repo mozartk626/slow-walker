@@ -1,0 +1,4 @@
+"NSMotionUsageDescription" = "散步时用步数、步频和停留状态辅助估算速度，减少原地漂移。原始步数和步频不会上传。拒绝后仍可用 GPS 记录。";
+"NSLocationWhenInUseUsageDescription" = "在前台获取附近天气和推荐路线。开始散步后记录路线、距离和速度。锁屏或切换应用时继续定位，暂停或结束后停止。";
+"NSCameraUsageDescription" = "拍摄散步照片，保存在本机日记中。";
+"NSPhotoLibraryUsageDescription" = "选取狗狗头像或散步照片。";

@@ -1,0 +1,4 @@
+"NSMotionUsageDescription" = "Step count, cadence and stops help estimate speed and reduce GPS drift. Raw steps and cadence stay on this device. GPS works without motion access.";
+"NSLocationWhenInUseUsageDescription" = "Location shows nearby weather and routes. During a walk, route, distance and speed are recorded even with the screen locked or the app in the background. Pausing or ending the walk stops tracking.";
+"NSCameraUsageDescription" = "Take walk photos for your journal on this device.";
+"NSPhotoLibraryUsageDescription" = "Choose a photo for your dog’s profile or your walk.";

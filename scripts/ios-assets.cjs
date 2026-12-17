@@ -15,5 +15,5 @@ const html = fs.readFileSync('index.html','utf8')
   .replace(/<link [^>]+href="https:[^>]+>/g,'')
   .replace('<head>',`<head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.data.gov.sg https://api-open.data.gov.sg https://nominatim.openstreetmap.org">`)
-  .replace('<script src="gps.js','<script src="ios-bridge.js"></script>\n<script src="gps.js');
+  .replace('<script src="gps.js','<script src="ios-bridge.js?v=verse1"></script>\n<script src="gps.js');
 fs.writeFileSync('www/index.html',html);

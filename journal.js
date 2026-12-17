@@ -32,8 +32,9 @@ function fmtDate(iso) {
   const d = new Date(iso + 'T00:00:00');
   const now = new Date();
   const diff = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 86400000);
-  if (diff === 0) return '今天';
-  if (diff === 1) return '昨天';
+  if (diff === 0) return uiText('今天');
+  if (diff === 1) return uiText('昨天');
+  if (english()) return diff>1 && diff<7 ? `${diff} days ago` : d.toLocaleDateString('en-GB',{day:'numeric',month:'short'});
   if (diff > 1 && diff < 7) return `${diff} 天前`;
   return `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
 }

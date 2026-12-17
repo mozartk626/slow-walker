@@ -25,6 +25,7 @@ final class WalkMap: CAPPlugin, CAPBridgedPlugin {
                   let rows = call.getArray("points", [Double].self), !rows.isEmpty else {
                 call.reject("地图暂不可用"); return
             }
+            let english = call.getBool("english") == true
             let map: RouteView
             if call.getBool("review") == true {
                 guard host.presentedViewController == nil else { call.reject("请稍后重试"); return }
@@ -33,7 +34,7 @@ final class WalkMap: CAPPlugin, CAPBridgedPlugin {
                 map.isReview = true
                 vc.view = map
                 vc.title = call.getString("title") ?? "散步路线"
-                vc.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "完成", style: .done,
+                vc.navigationItem.rightBarButtonItem = UIBarButtonItem(title: english ? "Done" : "完成", style: .done,
                     target: self, action: #selector(self.closeReview))
                 let nav = UINavigationController(rootViewController: vc)
                 nav.modalPresentationStyle = .fullScreen
@@ -47,6 +48,7 @@ final class WalkMap: CAPPlugin, CAPBridgedPlugin {
                                    width: min(size.width,460), height: height)
                 if self.live == nil { host.view.addSubview(map); self.live = map }
             }
+            map.english = english
             map.render(rows)
             call.resolve()
         }
@@ -59,6 +61,12 @@ private final class RouteView: MKMapView, MKMapViewDelegate {
     private var palette = [ObjectIdentifier: ([UIColor], [CGFloat])]()
     private var fitted: MKMapRect?
     var isReview = false
+    private let fit = UIButton(type: .system)
+    var english = false {
+        didSet { fit.accessibilityLabel = english ? "Show full route" : "查看整条路线" }
+    }
+    private var turnLabel: String { english ? "Turn" : "折返" }
+    private var endLabel: String { isReview ? (english ? "Finish" : "终点") : (english ? "Current location" : "当前位置") }
     private var manual = false
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -66,7 +74,6 @@ private final class RouteView: MKMapView, MKMapViewDelegate {
         isRotateEnabled = false
         isPitchEnabled = false
         pointOfInterestFilter = .excludingAll
-        let fit = UIButton(type: .system)
         fit.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal)
         fit.accessibilityLabel = "查看整条路线"
         fit.backgroundColor = .systemBackground
@@ -118,7 +125,7 @@ private final class RouteView: MKMapView, MKMapViewDelegate {
             if index == 0 || index == rows.count-1 || row[6] > 0 {
                 let mark = MKPointAnnotation()
                 mark.coordinate = c
-                mark.title = index == rows.count-1 ? (isReview ? "终点" : "当前位置") : index == 0 ? "起点" : "折返"
+                mark.title = index == rows.count-1 ? endLabel : index == 0 ? (english ? "Start" : "起点") : turnLabel
                 markers.append(mark)
             }
             let increment = coords.last.map { MKMapPoint($0).distance(to: pt) } ?? 0
@@ -150,10 +157,10 @@ private final class RouteView: MKMapView, MKMapViewDelegate {
     func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
         guard let mark = annotation as? MKPointAnnotation else { return nil }
         let pin = MKAnnotationView(annotation: mark, reuseIdentifier: nil)
-        let turn = mark.title == "折返"
+        let turn = mark.title == turnLabel
         pin.image = UIGraphicsImageRenderer(size: CGSize(width:24,height:24)).image { _ in
             let dot = UIBezierPath(ovalIn: CGRect(x:turn ? 1:4,y:turn ? 1:4,width:turn ? 22:16,height:turn ? 22:16))
-            (mark.title == "终点" || mark.title == "当前位置" ? UIColor.systemOrange : UIColor(red:0.06,green:0.23,blue:0.2,alpha:1)).setFill()
+            (mark.title == endLabel ? UIColor.systemOrange : UIColor(red:0.06,green:0.23,blue:0.2,alpha:1)).setFill()
             dot.fill(); UIColor.white.setStroke(); dot.lineWidth = 2; dot.stroke()
             if turn { UIImage(systemName:"arrow.uturn.backward")?.withTintColor(.white).draw(in:CGRect(x:6,y:6,width:12,height:12)) }
         }
