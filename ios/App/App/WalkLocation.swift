@@ -109,14 +109,8 @@ final class WalkViewController: CAPBridgeViewController {
 final class WalkLocation: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelegate {
     let identifier = "WalkLocation"
     let jsName = "WalkLocation"
-    let pluginMethods: [CAPPluginMethod] = ["nearbyFix", "begin", "read", "pause", "clear", "recordingState", "favoritePulse"].map {
+    let pluginMethods: [CAPPluginMethod] = ["nearbyFix", "begin", "read", "pause", "clear", "recordingState"].map {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
-    }
-    @objc func favoritePulse(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            call.resolve()
-        }
     }
     private lazy var manager: CLLocationManager = {
         let m = CLLocationManager()

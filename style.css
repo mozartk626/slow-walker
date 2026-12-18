@@ -2158,7 +2158,6 @@ html:has(body.at-home),body.at-home {overscroll-behavior-y:none}
 .bay .daily-note:lang(en) {font:500 clamp(15px,4.55vw,21px)/1.22 Georgia,serif;letter-spacing:0;text-wrap:balance}
 .bay .verse-credit {font:600 11px/1.35 var(--font);letter-spacing:0;margin:5px 0 0;text-wrap:balance}
 /* Keep the weather in place when a note has no attribution. */
-.bay .daily-note:not(:has(+ .verse-credit)) {padding-bottom:20px}
 .bay .verse-credit cite {font-style:normal}
 .bay .verse-credit cite:lang(en) {font-style:italic}
 .bay.photo .verse-credit {text-shadow:0 1px 4px #061826}
@@ -2171,12 +2170,18 @@ html:has(body.at-home),body.at-home {overscroll-behavior-y:none}
 
 .bay .scene-reveal {
   position:absolute;inset:0;z-index:-2;pointer-events:none;overflow:hidden;
-  clip-path:inset(0 0 100% 0);transform:translateY(-16px) scale(1.04);
+  opacity:0;transform:translate3d(0,-8px,0) scale(1.045);
 }
+.bay .reading-copy {min-height:calc(2.56em + 20px);font-size:clamp(19px,5.5vw,24px);display:grid;align-content:center}
+@media(max-height:740px){.bay .reading-copy {font-size:17px}}
 @media (prefers-reduced-motion:no-preference) {
-  .bay:not(.pulling):not(:has(.change-view:disabled)) .scene-reveal {
-    transition:clip-path .28s ease-out,transform .28s ease-out;
+  .bay:not(.pulling) :is(.scene-reveal,.bay-art,.reading-copy,.scene-credit) {
+    transition-property:opacity,transform,scale,translate;
+    transition-duration:280ms;
+    transition-timing-function:cubic-bezier(.22,.68,.22,1);
   }
+  .bay.settling :is(.scene-reveal,.bay-art) {transition-duration:var(--settle)}
+  .bay.settling :is(.reading-copy,.scene-credit) {transition-duration:135ms}
 }
 
 /* The four gestures live on the scenery, never on the tab bar or a dialog. */
@@ -2194,16 +2199,15 @@ html:has(body.at-home),body.at-home {overscroll-behavior-y:none}
 .bay.photo .weather-line {text-shadow:0 1px 5px #061826}
 .bay .bay-ground {display:flex;width:fit-content;margin:0 auto}
 .bay:has(.daily-note) #wx {margin-top:5px}
-.bay .daily-note:not(:has(+ .verse-credit)) {padding-bottom:6px}
 .at-home .bay .bay-copy {top:calc(env(safe-area-inset-top) + clamp(25px,6vh,64px))}
 .bay .scene-credit {bottom:calc(59px + env(safe-area-inset-bottom))}
 .at-home.scenery-only .bay {height:100%}
 .scenery-only .bay-copy,.scenery-only .scene-credit,.scenery-only .tabbar,.scenery-only .bay::before,.scenery-only .gesture-intro {opacity:0;pointer-events:none;visibility:hidden}
-.scene-feedback,.gesture-intro {
+.gesture-intro {
   position:absolute;bottom:16%;left:50%;transform:translateX(-50%);border-radius:30px;
   background:#123731cc;color:#fff;padding:11px 18px;font:600 13px var(--font);white-space:nowrap;pointer-events:none
 }
-.scene-feedback {bottom:34%;font-size:15px}
+
 .forecast-panel {
   position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,520px);max-width:100%;max-height:80dvh;
   padding:23px 24px calc(22px + env(safe-area-inset-bottom));border-radius:30px 30px 0 0;
@@ -2225,7 +2229,7 @@ html:has(body.at-home),body.at-home {overscroll-behavior-y:none}
 .keepsakes button {margin-left:auto;border:0;background:none;color:inherit;font-size:22px;min-width:40px;min-height:44px}
 @media(prefers-reduced-motion:no-preference) {
   .forecast-panel[open] {animation:weather-in .32s ease-out}
-  .scene-feedback {animation:soft-hint 1.6s both}
+
   .gesture-intro {animation:soft-hint 3.1s both}
   .at-home .bay-copy,.at-home .tabbar,.bay::before,.scene-credit {transition:opacity .28s,visibility .28s}
   .at-home .walk-invite.bay {transition:height .42s ease-in-out}
@@ -2234,3 +2238,10 @@ html:has(body.at-home),body.at-home {overscroll-behavior-y:none}
 @keyframes weather-in {from {transform:translateY(100%)}}
 @keyframes soft-hint {0%,100% {opacity:0;transform:translate(-50%,10px)} 18%,80% {opacity:1;transform:translate(-50%,0)}}
 @keyframes slow-breath {to {transform:scale(1.028)}}
+
+body.tab-sliding {overflow-x:clip}
+.tab-sliding > .shell,.tab-preview {will-change:transform}
+.tab-preview {
+  position:fixed;inset:0;margin:auto;max-width:460px;z-index:55;
+  background:var(--bg);overflow:hidden;pointer-events:none;contain:layout paint;
+}

@@ -50,6 +50,20 @@ const fs=require('node:fs');
         assert.doesNotMatch(poem.join(''),lang==='en'?/[一-龥]/:/[A-Za-z]/);
       }
     }
+    await page.evaluate(()=>{
+      for(const lang of ['zh','en']){
+        const photos=[...scenePhotos,...drawings];
+        for(let n=0;n<photos.length*3;n++){
+          const view=photos[n%photos.length];
+          const {entry,next}=sceneReading(view,'day',lang);
+          const tags=readingThemes[lang][view.theme||'sky'];
+          if(!entry || !tags[entry.length===3?0:1].includes(Math.floor(next.recent[0]/2))) throw Error('theme mismatch');
+          if(new Set(next.recent).size!==next.recent.length) throw Error('recent repeat');
+          store.set('reading',next);
+        }
+      }
+      store.set('reading',null);
+    });
     const settings=async()=>{
       await page.click('[data-tab=profile]');
       await page.click('[data-scenes]');
@@ -77,15 +91,24 @@ const fs=require('node:fs');
     assert.match(await page.innerText('.forecast-panel'),/两小时预报/);
     await page.click('.forecast-panel header button');
     const send=(type,x)=>touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y:430}]});
-    for(let i=0;i<2;i++){
-      await send('touchStart',180);
-      await page.waitForSelector('.scene-feedback');
-      await page.waitForTimeout(620);
-      await send('touchEnd');
-    }
-    assert.equal(await page.evaluate(()=>sceneKeepsakes().length),1);
+    const settled=()=>page.waitForSelector('.tab-preview',{state:'detached'});
+    await send('touchStart',180);
+    await page.waitForTimeout(680);
+    await send('touchEnd');
+    assert.equal(await page.evaluate(()=>sceneKeepsakes().length),0);
     assert.equal(await page.isVisible('.tabbar'),true);
-    const settled=()=>page.evaluate(()=>Promise.all(document.querySelector('#main').getAnimations().map(a=>a.finished)));
+    assert.equal(await page.locator('[data-save-scene],.scene-feedback').count(),0);
+    await send('touchStart',180);
+    await send('touchMove',65);
+    await page.waitForSelector('.tab-preview');
+    assert.equal(await page.evaluate(()=>document.querySelector('.shell').getBoundingClientRect().left),-115);
+    await capture('mid-drag');
+    await send('touchMove',175);
+    await send('touchEnd');
+    await settled();
+    assert.equal(await page.isVisible('.bay'),true);
+    // Old local keepsakes remain available without a new save action.
+    await page.evaluate(()=>store.set('saved-scenes',[{src:bayArt('day'),entry:homeReading().entry}]));
     for(const [tab,x] of [['profile',65],['explore',310]]){
       await send('touchStart',180);
       await send('touchMove',x);
@@ -104,10 +127,15 @@ const fs=require('node:fs');
         await send('touchStart',180);
         await send('touchMove',end);
         await send('touchEnd');
+        await settled();
         assert.equal(await page.getAttribute('[data-tab='+tab+']','aria-current'),'page');
       }
       await send('touchStart',180);
       await send('touchMove',tab==='profile'?310:65);
+      await page.waitForFunction(()=>{
+        const home=document.querySelector('.tab-preview')?.shadowRoot.querySelector('.bay');
+        return home && home.getBoundingClientRect().bottom>=document.querySelector('.tabbar').getBoundingClientRect().top;
+      });
       await send('touchEnd');
       await page.waitForSelector('.bay');
       await settled();
@@ -140,6 +168,29 @@ const fs=require('node:fs');
     await page.waitForSelector('.bay');
     await settled();
     assert.equal(await page.locator('#sheet.open').count(),0);
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await send('touchStart',180);
+    await send('touchMove',295);
+    assert.equal(await page.locator('.tab-preview').count(),0);
+    await send('touchEnd');
+    await page.waitForSelector('[data-tab=explore][aria-current=page]');
+    await send('touchStart',180);
+    await send('touchMove',70);
+    await send('touchEnd');
+    await page.waitForSelector('.bay');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    // Same short distance: flick advances, slow drag springs back.
+    for (const ms of [220,50]){
+      await page.evaluate(ms=>{
+        const from={tab:'today',time:0};
+        dragTab(from,-48,ms);
+        finishTab(from,-48,0,ms+5);
+      },ms);
+      await settled();
+      assert.equal(await page.evaluate(()=>state.tab),ms===50?'profile':'today');
+    }
+    await page.click('.walk-launch');
+    await page.waitForSelector('.bay');
     const layouts={};
     for(const id of ['illustration','photo','quiet']){
       await settings();
@@ -182,11 +233,16 @@ const fs=require('node:fs');
         await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:187,y:504}]});
         await page.waitForSelector('.bay.ready');
         await page.locator('.scene-next').evaluate(img=>img.decode());
-        assert.match(await page.locator('.scene-reveal').evaluate(el=>el.style.clipPath),/inset/);
+        const mix=await page.locator('.scene-reveal').evaluate(el=>Number(getComputedStyle(el).opacity));
+        assert.ok(mix>.25 && mix<.8);
+        assert.equal(await page.locator('.scene-reveal').evaluate(el=>getComputedStyle(el).clipPath),'none');
+        assert.ok(await page.locator('.bay-art').evaluate(el=>Number(el.style.scale)>1));
         await capture('pull');
         await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:187,y:420}]});
         await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
         assert.equal(await src(),original);
+        assert.equal(await line(),first);
+        await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector('.scene-reveal')).opacity)===0);
       }
       for(let n=1;n<=count;n++){
         const before=await src();
