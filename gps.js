@@ -1,6 +1,6 @@
 // Persist in-progress walks locally. Only completed walks are eligible for sync.
 const GPS = {
-  active: false, paused: false, generation: 0, photos: [], elapsed: 0,
+  active: false, paused: false, generation: 0, photos: [], photoPoints: [], elapsed: 0,
   points: [],          // {lat, lng, accuracy, speed, at}
   startedAt: null,
   distanceM: 0,
@@ -281,7 +281,7 @@ function gpsSnapshot() {
   return {
     pauseFormat:1, id: draftKey(), owner: GPS.owner, draft: true, checkpoint: Date.now(), nativeRunning: !GPS.paused, elapsed: gpsElapsedMs(),
     route_id: GPS.routeId, started_at: new Date(GPS.startedAt).toISOString(),
-    distance_m: GPS.distanceM, points: GPS.points, photos: GPS.photos.slice(),
+    distance_m: GPS.distanceM, points: GPS.points, photos: GPS.photos.slice(), photoPoints: GPS.photoPoints.slice(),
     note: GPS.title, mood: state.mood,
     weather: state.weather ? [state.weather.forecast, state.weather.airC != null ? Math.round(state.weather.airC) + '°C' : ''].join(' ').trim() : null
   };
@@ -350,7 +350,7 @@ async function gpsStart(routeId = null, draft = null) {
   Object.assign(GPS, {
     owner: walkOwner(), active: true, paused: true, motionState:null, stillAt:0, breakSegment: false, lastStationary: null, points: draft?.points || [],
     startedAt: draft ? Date.parse(draft.started_at) : Date.now(), elapsed: draft?.elapsed || 0,
-    distanceM: draft?.distance_m || 0, photos: draft?.photos || [], error: null,
+    distanceM: draft?.distance_m || 0, photos: draft?.photos || [], photoPoints: draft?.photoPoints || [], error: null,
     title: draft?.note || '', routeId: draft?.route_id || routeId
   });
   if (window.nativeWalk) await window.nativeWalk.start(draft);
@@ -493,7 +493,7 @@ async function gpsStop(title, autoQueued = false) {
 function gpsDiscard() {
   stopWatch();
   GPS.active = false;
-  GPS.points = []; GPS.photos = []; GPS.startedAt = null;
+  GPS.points = []; GPS.photos = []; GPS.photoPoints = []; GPS.startedAt = null;
   gpsStopTimer();
 }
 window.addEventListener('pagehide', () => { if (GPS.active && !window.nativeWalk) pauseWalk(); });

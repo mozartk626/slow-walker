@@ -73,7 +73,8 @@ function turnBadge(x,y) {
     <text y="5" text-anchor="middle" font-size="16" fill="white">↶</text></g>`;
 }
 
-async function reviewTrack(box, pts, analysis) {
+async function reviewTrack(box, pts, analysis, pins=[]) {
+  let googleMap;
   let draw;
   // Retain isolated observations without drawing a route through the missing interval.
   const isolated = analysis.breaks.filter((i,n) => analysis.breaks[n+1] === i+1);
@@ -84,6 +85,7 @@ async function reviewTrack(box, pts, analysis) {
     const map = new google.maps.Map(box, {
       center:path[0],zoom:17,disableDefaultUI:true,gestureHandling:'greedy',styles:gpsMapStyle()
     });
+    googleMap = map;
     const layers = {lines:[],turns:[]};
     const point = (position,color,scale) => new google.maps.Marker({position,map,
       icon:{path:google.maps.SymbolPath.CIRCLE,scale,fillColor:color,fillOpacity:1,strokeColor:'white',strokeWeight:2}});
@@ -120,11 +122,14 @@ async function reviewTrack(box, pts, analysis) {
       draw(pts.length-1);
     } else {
       const xy = projectStops(pts,320,214);
+      const layer=document.createElement('div');
+      layer.style.height='100%';
+      box.replaceChildren(layer);
       const positions = xy.map(([x,y]) => x.toFixed(2)+','+y.toFixed(2));
       draw = i => {
         const lines = analysis.runs.filter(r=>r.from<i).map(r =>
           `<path d="M${positions.slice(r.from,Math.min(i,r.end)+1).join(' L')}" fill="none" stroke="${WALK_BANDS[r.band].color}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
-        box.innerHTML = `<div class="route-sketch offline-track">
+        layer.innerHTML = `<div class="route-sketch offline-track">
           <svg viewBox="0 0 320 214" role="img" aria-label="${uiText('散步轨迹，北朝上')}">
             ${lines}
             ${isolated.filter(n=>n<=i).map(n=>`<circle cx="${xy[n][0]}" cy="${xy[n][1]}" r="3" style="fill:#847f7a;stroke:white;stroke-width:1"/>`).join('')}
@@ -139,6 +144,35 @@ async function reviewTrack(box, pts, analysis) {
   const slider = box.parentElement?.querySelector('[data-replay]');
   const expand = box.parentElement?.querySelector('[data-apple-route]');
   if (expand) expand.onclick = ()=>window.walkMap.review(pts,analysis,Number(slider?.value ?? pts.length-1));
+  const locate = pin => {
+    if (slider && !slider.disabled) {
+      slider.value = String(pin.index);
+      slider.dispatchEvent(new Event('input'));
+    }
+    pin.button.scrollIntoView({block:'nearest',inline:'center'});
+    pins.forEach(p=>p.button.setAttribute('aria-pressed',String(pin===p)));
+  };
+  const projected = pins.length ? projectStops(pts,window.nativeWalk?box.clientWidth:320,window.nativeWalk?box.clientHeight:214) : [];
+  for (const pin of pins) {
+    pin.button.onclick = ()=>locate(pin);
+    const label = String(pin.number);
+    if (googleMap) {
+      const marker = new google.maps.Marker({map:googleMap,position:pts[pin.index],label});
+      marker.addListener('click',()=>locate(pin));
+    } else {
+      const marker = document.createElement('button');
+      marker.className='photo-pin';
+      marker.textContent=label;
+      marker.setAttribute('aria-label',pin.button.getAttribute('aria-label'));
+      const [px,py]=projected[pin.index];
+      const scale=Math.min(box.clientWidth/320,box.clientHeight/214);
+      const x=window.nativeWalk?100*px/box.clientWidth:50+100*(px-160)*scale/box.clientWidth;
+      const y=window.nativeWalk?100*py/box.clientHeight:50+100*(py-107)*scale/box.clientHeight;
+      marker.style.left=x+'%'; marker.style.top=y+'%';
+      marker.onclick=()=>locate(pin);
+      box.append(marker);
+    }
+  }
   if (!slider) return;
   const label = box.parentElement.querySelector('[data-replay-text]');
   const update = () => {
@@ -153,7 +187,39 @@ async function reviewTrack(box, pts, analysis) {
     label.textContent = text;
     slider.setAttribute('aria-valuetext',text);
   };
-  slider.oninput = () => { draw(Number(slider.value)); update(); };
+  const play = box.parentElement.querySelector('[data-play-walk]');
+  let frame;
+  function stopPlayback() {
+    cancelAnimationFrame(frame);
+    frame = null;
+    play.textContent = english() ? '▶ Replay' : '▶ 回放';
+    play.setAttribute('aria-pressed','false');
+  }
+  slider.oninput = () => { stopPlayback(); draw(Number(slider.value)); update(); };
+  slider.onpointerdown = stopPlayback;
+  play.onclick = () => {
+    if (frame != null) return stopPlayback();
+    const end = pts.length-1;
+    const start = Number(slider.value) === end ? 0 : Number(slider.value);
+    const began = performance.now();
+    const duration = Math.min(24000,Math.max(6000,end*12));
+    let last = -1, painted = -Infinity;
+    play.textContent = english() ? 'Ⅱ Pause' : 'Ⅱ 暂停';
+    play.setAttribute('aria-pressed','true');
+    function tick(now) {
+      if (!box.isConnected || document.hidden) return stopPlayback();
+      const i = Math.min(end,start+Math.floor(Math.max(0,now-began)*end/duration));
+      if (i!==last && (now-painted>=50 || i===end)) {
+        slider.value=String(i);
+        draw(i); update();
+        last=i; painted=now;
+      }
+      if (i===end) return stopPlayback();
+      frame=requestAnimationFrame(tick);
+    }
+    frame=requestAnimationFrame(tick);
+  };
+  play.disabled=false;
   slider.disabled = false;
   update();
 }
@@ -274,10 +340,17 @@ async function openGpsRecord(routeId = null) {
   const photoBtn = $('[data-gps-photo]', sheet);
   const fileInput = $('[data-gps-file]', sheet);
   if (photoBtn && fileInput) {
-    photoBtn.onclick = () => fileInput.click();
+    let anchor;
+    photoBtn.onclick = () => {
+      const last = GPS.points.at(-1);
+      const age = Date.now()-Date.parse(last?.at);
+      anchor = !GPS.paused && !GPS.transition && age>=0 && age<=15000 &&
+        Date.parse(last.at)>=GPS.resumedAt && Number.isFinite(last.accuracy) && last.accuracy<=35 ? GPS.points.length-1 : null;
+      fileInput.click();
+    };
     fileInput.onchange = () => {
       const f = fileInput.files && fileInput.files[0];
-      if (f) gpsCapturePhoto(f);
+      if (f) gpsCapturePhoto(f,anchor);
       fileInput.value = '';
     };
   }
@@ -542,7 +615,7 @@ function gpsStopTimer() {
 }
 
 /* ---------------- 路上拍照打点 ---------------- */
-async function gpsCapturePhoto(file) {
+async function gpsCapturePhoto(file,anchor=null) {
   if (!GPS.active || !GPS.points.length) { alert(uiText('定位后再拍照吧。')); return; }
   const session = GPS.startedAt;
   const btn = $('[data-gps-photo]');
@@ -550,6 +623,7 @@ async function gpsCapturePhoto(file) {
   try {
     const blob = await compressImage(file, 1024, 0.8);
     if (!blob || !GPS.active || GPS.startedAt !== session) return;
+    GPS.photoPoints[GPS.photos.length] = anchor;
     GPS.photos.push(blob);
     await saveDraft();
     gpsOnUpdate();
@@ -674,6 +748,14 @@ async function openTrackSummary(res) {
   const incomplete = longest >= 60 || analysis.suspect.length > 0 ||
     (minutes >= 2 && pts.length < 2);
   const gapText = longest >= 60 ? Math.floor(longest/60)+uiText(' 分 ')+Math.floor(longest%60)+uiText(' 秒') : Math.round(longest)+uiText(' 秒');
+  const duration = seconds => Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+  const moving = Math.round((rec.elapsed>0 ? rec.elapsed/1000 : minutes*60)-stopped);
+  const rhythm = stopped && !incomplete && moving>=0 ? `
+    <div class="walk-rhythm">
+      <div><span>${english()?'Walking':'行走'} ≈ ${duration(moving)}</span>
+      <span>${english()?'Stopped':'停留'} ≈ ${duration(stopped)}</span></div>
+      <div class="rhythm-line"><i style="width:${100*moving/(moving+stopped)}%"></i></div>
+    </div>` : '';
   const status = `<p class="gps-tip" data-walk-status="${escapeHTML(rec.localId || '')}" aria-live="polite">${trackStatus(rec)}</p>`;
 
   // 走够一段距离才配叫「一条路线」：太短的（在楼下转了一圈）不提供这个按钮
@@ -703,6 +785,7 @@ async function openTrackSummary(res) {
     </div>
 
     <div class="section">
+      ${rhythm}
       ${stopped ? `<p class="gps-tip">${english()?`Stops · ${analysis.stops.size} · ${stopText} included in time, excluded from distance`:`停留 ${analysis.stops.size} 次，约 ${stopText} · 计入时长，不计距离`}</p>` : ''}
       ${pauses.size ? `<p class="gps-tip">${english()?`${inferred.size?'Possible pause':'Pauses · '+pauses.size}. Movement during pauses excluded.`:`${inferred.size?'推测有一次暂停':'暂停 '+pauses.size+' 次'}，暂停期间的位移未计入距离。`}</p>` : ''}
       ${incomplete ? `<div class="note-box warn" style="margin-bottom:10px">${icon('alert')}<span>${english()?'Track may be incomplete. Distance is approximate. Abnormal jumps are excluded.':`<b>轨迹可能不完整</b><br>${longest >= 60 ? '相邻定位点最长间隔 '+gapText+'。' : ''}${analysis.suspect.length ? '已跳过 '+analysis.suspect.length+' 段异常位移。' : ''}原记录距离仅供参考。`}</span></div>` : ''}
@@ -710,7 +793,7 @@ async function openTrackSummary(res) {
       ${window.walkMap && pts.length ? `<button class="apple-route" data-apple-route>${icon('map')}${uiText('在 Apple 地图上查看')}</button>` : ''}
       ${pts.length>1 ? `${paceLegend()}
         <div class="walk-replay">
-          <label for="walk-scrub">${uiText('拖动回看')}</label><output data-replay-text></output>
+          <button data-play-walk disabled aria-pressed="false">${english()?'▶ Replay':'▶ 回放'}</button><output data-replay-text></output>
           <input id="walk-scrub" data-replay disabled type="range" min="0" max="${pts.length-1}" value="${pts.length-1}">
         </div>
         <p class="gps-tip">${english()?`${analysis.turns.length?'↶ Possible turn · ':''}${analysis.breaks.length?'Gaps shown as breaks. ':''}Speed is estimated between nearby points. Drag to replay overlapping sections.`:`${analysis.turns.length ? '↶ 可能的折返点 · ' : ''}${analysis.breaks.length ? '不连续的路段已断开。' : ''}速度按同一路段的相邻读数估算，重叠路段可拖动分开看。`}</p>` : ''}
@@ -735,15 +818,27 @@ async function openTrackSummary(res) {
   </div>`;
 
   sheet.classList.add('open');
+  sheet.scrollTop=0;
   document.body.style.overflow = 'hidden';
   $$('[data-close]', sheet).forEach(b => b.onclick = closeSheet);
 
-  for (const blob of rec.photos || []) {
+  const pins=[];
+  for (const [n,blob] of (rec.photos || []).entries()) {
     const img = new Image();
     img.alt = uiText('散步照片');
     img.onload = img.onerror = () => URL.revokeObjectURL(img.src);
     img.src = URL.createObjectURL(blob);
-    $('.diary-photos', sheet).appendChild(img);
+    const index=rec.photoPoints?.[n];
+    const gallery=$('.diary-photos',sheet);
+    if (Number.isInteger(index) && pts[index]) {
+      const button=document.createElement('button');
+      button.className='photo-link';
+      button.dataset.number=n+1;
+      button.setAttribute('aria-label',(english()?'Show photo on route ':'在轨迹上查看照片 ')+(n+1));
+      button.append(img);
+      gallery.append(button);
+      pins.push({index,number:n+1,button});
+    } else gallery.append(img);
   }
   const card = $('[data-postcard]', sheet);
   card.onclick = async () => {
@@ -812,7 +907,10 @@ async function openTrackSummary(res) {
     box.innerHTML = `<div class="photo-empty">${icon('map')}<span>${uiText('这条没有轨迹点。')}</span></div>`;
     return;
   }
-  await reviewTrack(box,pts,analysis);
+  if (pins.length) {
+    $('.diary-photos',sheet).insertAdjacentHTML('afterend',`<p class="gps-tip">${english()?'Numbers mark the approximate location when the camera opened.':'编号是打开相机时的大致位置，点照片可回看。'}</p>`);
+  }
+  await reviewTrack(box,pts,analysis,pins);
 }
 
 // No locations, GPS geometry, user photos or notes leave the diary through this image.
@@ -840,4 +938,167 @@ async function walkPostcard(date, minutes, distance) {
   ctx.font = '44px sans-serif';
   ctx.fillText(distance + uiText('   ·   今天，跟着鼻子走。'), 66, 1264, 944);
   return canvas.toDataURL('image/png');
+}
+
+// Keep distinct legs separate even when sampling many months of points.
+function footprintLegs(points) {
+  const breaks = new Set(trackAnalysis(points).breaks);
+  const legs = [];
+  let leg = [];
+  function flush() {
+    if (leg.length > 1) {
+      const stride = Math.ceil(leg.length / 600);
+      legs.push(leg.filter((_,i) => i % stride === 0 || i === leg.length-1));
+    }
+    leg = [];
+  }
+  points.forEach((p,i) => {
+    if (breaks.has(i)) flush();
+    if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng) || Math.abs(p.lat)>90 || Math.abs(p.lng)>180) flush();
+    else if (leg.at(-1)?.lat !== p.lat || leg.at(-1)?.lng !== p.lng) leg.push(p);
+  });
+  flush();
+  return legs;
+}
+
+function openFootprints() {
+  const owner = walkOwner(), sheet = $('#sheet'), records = trackList.slice();
+  const en = english(), title = en ? 'Our footprints' : '一起走过的路';
+  const month = rec => {
+    const d = new Date(rec.started_at);
+    return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+  };
+  const months = [...new Set(records.map(month))].filter(m=>/^\d{4}-\d\d$/.test(m));
+  const choices = [...new Set(months.map(m=>m.slice(0,4))),...months];
+  sheet.innerHTML = `<div class="sheet-inner">
+    <div class="sheet-head"><button class="back" data-close aria-label="${uiText('关闭')}">${icon('back')}</button>
+    <p class="sheet-title">${title}</p><span style="width:34px"></span></div>
+    <section class="section atlas">
+      <select aria-label="${en?'Period':'时间范围'}"><option value="">${en?'All walks':'全部时间'}</option>
+      ${choices.map(m=>`<option value="${m}">${m}</option>`).join('')}</select>
+      <p data-progress role="status"></p><div data-trails></div>
+    </section></div>`;
+  sheet.classList.add('open');
+  sheet.scrollTop=0;
+  document.body.style.overflow='hidden';
+  $('[data-close]',sheet).onclick=closeSheet;
+  const select=$('select',sheet), view=$('[data-trails]',sheet), status=$('[data-progress]',sheet);
+  const cache = new Map();
+  let generation=0;
+  select.onchange=async ()=>{
+    const id=++generation;
+    const valid=()=>id===generation && view.isConnected && owner===walkOwner();
+    const list=records.filter(r=>month(r).startsWith(select.value)), entries=[];
+    view.replaceChildren();
+    for (const [i,rec] of list.entries()) {
+      if (!valid()) return;
+      status.textContent=(en?'Drawing walks ':'绘制足迹 ')+(i+1)+' / '+list.length;
+      if (!cache.has(rec)) {
+        const pts=await TrackStore.pointsOf(rec).catch(()=>[]);
+        if (!valid()) return;
+        if (pts.length) cache.set(rec,footprintLegs(pts));
+      }
+      const legs=cache.get(rec);
+      if (legs?.length) entries.push({rec,legs});
+      if (i%10===9) await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    if (!valid()) return;
+    status.textContent=en ? `${entries.length} of ${list.length} walks mapped` : `已绘制 ${entries.length} / ${list.length} 趟散步`;
+    if (entries.length<list.length) status.textContent+=en?' · Some tracks unavailable or too short':' · 部分轨迹暂不可用或太短';
+    if (!entries.length) return;
+    let west=180,east=-180,south=90,north=-90;
+    for (const {legs} of entries) for (const leg of legs) for (const {lat,lng} of leg) {
+      west=Math.min(west,lng); east=Math.max(east,lng); south=Math.min(south,lat); north=Math.max(north,lat);
+    }
+    const aspect=Math.cos((south+north)*Math.PI/360);
+    const scale=Math.min(292/Math.max(.0001,(east-west)*aspect),242/Math.max(.0001,north-south));
+    const xy=p=>(170+(p.lng-(west+east)/2)*scale*aspect).toFixed(1)+','+(145-(p.lat-(south+north)/2)*scale).toFixed(1);
+    view.innerHTML=`<svg viewBox="0 0 340 290" class="atlas-map" aria-label="${en?'Walks, north up':'足迹图，北朝上'}">
+      <text x="310" y="23" font-size="11" fill="currentColor">↑ N</text>
+      ${entries.map(({legs},i)=>`<path data-leg="${i}" d="${legs.map(l=>'M'+l.map(xy).join('L')).join(' ')}"/>`).join('')}
+      <path class="highlight" pointer-events="none"/></svg>
+      <p class="gps-tip">${en?'Darker paths were visited more often. Select a walk to highlight it.':'颜色越深，走过的次数越多。选一趟，看看那天走过的路。'}</p>
+      ${window.walkMap?.atlas?`<button class="apple-route" data-atlas-map>${icon('map')}${uiText('在 Apple 地图上查看')}</button>`:''}
+      <button class="btn primary" data-diary></button>
+      ${entries.map(({rec},i)=>`<button class="atlas-row" data-pick="${i}"><span>${new Date(rec.started_at).toLocaleString(en?'en-GB':'zh-CN',{dateStyle:'medium',timeStyle:'short'})}</span>
+        <strong>${((rec.distance_m||0)/1000).toFixed(2)} km</strong></button>`).join('')}`;
+    const lines=$$('[data-leg]',view), rows=$$('[data-pick]',view), diary=$('[data-diary]',view);
+    const pick=i=>{
+      $('.highlight',view).setAttribute('d',lines[i].getAttribute('d'));
+      rows.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+      const rec=entries[i].rec;
+      diary.textContent=(en?'Open diary · ':'打开日记 · ')+rows[i].firstElementChild.textContent;
+      diary.onclick=()=>{ if(valid()) openTrackSummary({...rec,fromList:true}); };
+    };
+    rows.forEach((row,i)=>row.onclick=lines[i].onclick=()=>pick(i));
+    const expand=$('[data-atlas-map]',view);
+    if (expand) expand.onclick=()=>{ if(valid()) window.walkMap.atlas(entries,title); };
+    pick(0);
+  };
+  return select.onchange();
+}
+
+// Calendar periods follow the device's local midnight, including DST changes.
+function memoryKey(date, weekly) {
+  const d = new Date(date);
+  if (!Number.isFinite(d.getTime())) return '';
+  d.setHours(12,0,0,0);
+  if (weekly) d.setDate(d.getDate()-(d.getDay()+6)%7);
+  return [d.getFullYear(), d.getMonth()+1, ...(weekly?[d.getDate()]:[])].map(v=>String(v).padStart(2,'0')).join('-');
+}
+
+function openMemories(weekly) {
+  const en=english(), owner=walkOwner(), sheet=$('#sheet');
+  const periods=new Map();
+  for (const row of trackList) {
+    const key=memoryKey(row.started_at,weekly);
+    if (!key) continue;
+    if (!periods.has(key)) periods.set(key,[]);
+    periods.get(key).push(row);
+  }
+  if (!periods.size) return;
+  const title=weekly?(en?'Weekly journal':'散步周记'):(en?'Monthly memories':'月度回忆');
+  const keys=[...periods.keys()].sort().reverse();
+  const periodLabel=key=>{
+    if (!weekly) return key;
+    const end=new Date(key+'T12:00:00');
+    end.setDate(end.getDate()+6);
+    return key+' – '+(end.getMonth()+1)+'/'+end.getDate();
+  };
+  sheet.innerHTML=`<div class="sheet-inner"><div class="sheet-head">
+    <button class="back" data-close aria-label="${uiText('关闭')}">${icon('back')}</button>
+    <p class="sheet-title">${title}</p><span></span></div>
+    <section class="section atlas"><select aria-label="${title}">${keys.map(key=>`<option value="${key}">${periodLabel(key)}</option>`).join('')}</select>
+    <div data-memories></div></section></div>`;
+  sheet.classList.add('open');
+  sheet.scrollTop=0;
+  document.body.style.overflow='hidden';
+  $('[data-close]',sheet).onclick=closeSheet;
+  const select=$('select',sheet), view=$('[data-memories]',sheet);
+  select.onchange=()=>{
+    if (owner!==walkOwner()) return closeSheet();
+    const rows=periods.get(select.value);
+    const days=new Set(rows.map(r=>new Date(r.started_at).toDateString())).size;
+    const minutes=rows.reduce((t,r)=>t+Number(r.minutes||0),0);
+    const km=(rows.reduce((t,r)=>t+Number(r.distance_m||0),0)/1000).toFixed(2);
+    const longest=rows.reduce((a,b)=>a.minutes>=b.minutes?a:b);
+    const photo=rows.find(r=>r.photos?.length)?.photos[0];
+    view.innerHTML=`<article class="memory">
+      <img alt="" ${photo?'':'src="art/views/adagio-day.jpg"'}>
+      <div><h2>${en?`${minutes} min together`:`相伴 ${minutes} 分钟`}</h2>
+      <p>${en?`${rows.length} walks across ${days} days`:`${days} 天里，一起出门 ${rows.length} 次`} · ${km} km</p></div>
+      </article>
+      <p class="gps-tip">${en?'Longest walk':'相伴最久的一趟'} · ${longest.minutes} ${en?'min':'分钟'}</p>
+      ${rows.map((r,i)=>`<button class="atlas-row" data-read="${i}"><span>${new Date(r.started_at).toLocaleString(en?'en-GB':'zh-CN',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}
+        ${r.note?`<small>${escapeHTML(r.note)}</small>`:''}</span><strong>${r.minutes} ${en?'min':'分钟'} ›</strong></button>`).join('')}`;
+    if (photo) {
+      const img=$('img',view);
+      img.onload=img.onerror=()=>URL.revokeObjectURL(img.src);
+      img.src=URL.createObjectURL(photo);
+    }
+    $$('[data-read]',view).forEach((b,i)=>b.onclick=()=>{
+      if (owner===walkOwner()) openTrackSummary({...rows[i],fromList:true});
+    });
+  };
+  select.onchange();
 }

@@ -18,7 +18,7 @@ function applyHome() {
     const lat = Number(walkStorage.getItem('walk:home_lat'));
     const lng = Number(walkStorage.getItem('walk:home_lng'));
     const label = walkStorage.getItem('walk:home');
-    if (Number.isFinite(lat) && Number.isFinite(lng) && lat && lng) {
+    if (Number.isFinite(lat) && Number.isFinite(lng) && label && walkStorage.getItem('walk:home_lat')!=null && walkStorage.getItem('walk:home_lng')!=null && Math.abs(lat)<=90 && Math.abs(lng)<=180) {
       HOME.lat = lat; HOME.lng = lng; HOME.configured = true;
     }
     if (label) HOME.label = label;
@@ -65,8 +65,7 @@ function usableFix(fix) {
   const {lat,lng,accuracy,at} = fix;
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || accuracy > 1500 ||
       (at && Date.now()-at > 120000)) return {state:'unavailable'};
-  // Only use Singapore feeds within the supported area.
-  if (lat<1.15 || lat>1.49 || lng<103.59 || lng>104.11) return {state:'outside'};
+  if (Math.abs(lat)>90 || Math.abs(lng)>180) return {state:'unavailable'};
   return {state:'ok',lat,lng,accuracy,at,label:'当前位置'};
 }
 function setHere(fix) {

@@ -7,7 +7,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // A fresh process cannot still be collecting a previous GPS session.
+        if #available(iOS 16.2, *) { WalkLiveSession().finish() }
         return true
     }
 

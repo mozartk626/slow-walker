@@ -153,7 +153,7 @@ const Routes = (() => {
       verified: true,
       verifiedAt: new Date().toISOString().slice(0, 10),
       transit: 'none',
-      loop: true,
+      loop: returnsNearStart(pts),
       dogsAllowed: 'full',
       waypoints: [],
       water: [],
@@ -203,7 +203,7 @@ const Routes = (() => {
       mood: r.mood, distance_km: r.distanceKm, walk_min: r.walkMin,
       shade_pct: r.shadePct, offleash: r.offleash, covered: r.covered,
       verified: true, verified_at: r.verifiedAt, transit: r.transit,
-      loop: true, dogs_allowed: 'full', waypoints: [], water: [],
+      loop: r.loop, dogs_allowed: 'full', waypoints: [], water: [],
       highlight: null, caution: null, track_id: r.trackId,
       path: r.path, shared: false, created_at: new Date().toISOString()
     });
@@ -228,7 +228,7 @@ const Routes = (() => {
           verified: true,
           verified_at: r.verifiedAt,
           transit: r.transit,
-          loop: true,
+          loop: r.loop,
           dogs_allowed: 'full',
           waypoints: [],
           water: [],

@@ -63,7 +63,7 @@ const TrackStore = (() => {
       pauseFormat:rec.pauseFormat, checkpoint: rec.checkpoint, nativeRunning: !!rec.nativeRunning,
       draft: !!rec.draft, elapsed: rec.elapsed || 0,
       id, owner: rec.owner || walkOwner(),
-      photos: rec.photos || [],
+      photos: rec.photos || [], photoPoints: rec.photoPoints || [],
       route_id: rec.route_id || null,
       started_at: rec.started_at,
       ended_at: rec.ended_at || null,
@@ -143,7 +143,7 @@ const TrackStore = (() => {
         note: t.note,
         uid: t.id,
         source: 'local',
-        syncedTrackId: t.syncedTrackId, photos: t.photos,
+        syncedTrackId: t.syncedTrackId, photos: t.photos, photoPoints: t.photoPoints,
         synced: !!t.syncedTrackId, autoQueued: !!t.autoQueued,
         pauseFormat:t.pauseFormat, elapsed:t.elapsed, points: t.points
       }));
@@ -155,7 +155,7 @@ const TrackStore = (() => {
     const cloudIds = new Set(cloud.map(c => String(c.id)));
     for (const t of cloud) {
       const copy = local.find(l => String(l.syncedTrackId) === String(t.id));
-      if (copy) { t.photos = copy.photos; t.localId = copy.localId; t.points = copy.points; t.elapsed=copy.elapsed; t.pauseFormat=copy.pauseFormat; }
+      if (copy) { t.photos = copy.photos; t.photoPoints = copy.photoPoints; t.localId = copy.localId; t.points = copy.points; t.elapsed=copy.elapsed; t.pauseFormat=copy.pauseFormat; }
     }
     const localOnly = local.filter(l => !l.syncedTrackId || !cloudIds.has(String(l.syncedTrackId)));
 

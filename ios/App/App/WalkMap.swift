@@ -32,6 +32,7 @@ final class WalkMap: CAPPlugin, CAPBridgedPlugin {
                 let vc = UIViewController()
                 map = RouteView(frame: host.view.bounds)
                 map.isReview = true
+                map.isAtlas = call.getBool("atlas") == true
                 vc.view = map
                 vc.title = call.getString("title") ?? "散步路线"
                 vc.navigationItem.rightBarButtonItem = UIBarButtonItem(title: english ? "Done" : "完成", style: .done,
@@ -100,6 +101,7 @@ private final class RouteView: MKMapView, MKMapViewDelegate {
             setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 100,left: 38,bottom: 58,right: 38), animated: false)
         }
     }
+    var isAtlas = false
     func render(_ rows: [[Double]]) {
         var coords = [CLLocationCoordinate2D](), colors = [UIColor](), lengths = [CGFloat]()
         var rect = MKMapRect.null
@@ -122,7 +124,7 @@ private final class RouteView: MKMapView, MKMapViewDelegate {
             if row[5] > 0 { flush() }
             let pt = MKMapPoint(c)
             rect = rect.union(MKMapRect(origin: pt,size: MKMapSize(width: 1,height: 1)))
-            if index == 0 || index == rows.count-1 || row[6] > 0 {
+            if !isAtlas && (index == 0 || index == rows.count-1 || row[6] > 0) {
                 let mark = MKPointAnnotation()
                 mark.coordinate = c
                 mark.title = index == rows.count-1 ? endLabel : index == 0 ? (english ? "Start" : "起点") : turnLabel
@@ -132,7 +134,7 @@ private final class RouteView: MKMapView, MKMapViewDelegate {
             if increment == 0 && !coords.isEmpty { continue }
             lengths.append((lengths.last ?? 0) + increment)
             coords.append(c)
-            colors.append(UIColor(red:row[2]/255, green:row[3]/255, blue:row[4]/255, alpha:1))
+            colors.append(UIColor(red:row[2]/255, green:row[3]/255, blue:row[4]/255, alpha:isAtlas ? 0.5 : 1))
         }
         flush()
         addAnnotations(markers)

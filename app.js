@@ -233,11 +233,15 @@ async function loadWeather(prompt = false) {
     state.wxState = 'loading';
     repaint();
   }
-  const feeds = await Promise.all(['two-hr-forecast','air-temperature','uv','rainfall'].map(neaFeed));
+  const home=HOME.configured && point!==HOME ? HOME : null;
+  const enabled=walkStorage.getItem('globalWeather')==='yes';
+  const nea=(singapore(point)||singapore(home)) && Promise.all(['two-hr-forecast','air-temperature','uv','rainfall'].map(neaFeed));
+  const read=async p=>!p?null:singapore(p)?localWeather(p,await nea):enabled?regionalForecast(p):null;
+  const [nearby,homeData]=await Promise.all([read(point),read(home)]);
   if (!current()) return;
-  state.weather = localWeather(point,feeds);
-  state.homeWeather = HOME.configured && point !== HOME ? localWeather(HOME,feeds) : null;
-  state.wxState = state.weather ? 'ok' : 'error';
+  state.weather=nearby;
+  state.homeWeather=homeData;
+  state.wxState = nearby?'ok':!singapore(point)&&!enabled?'opt-in':'error';
   repaint();
 }
 
@@ -257,7 +261,7 @@ function originSwitch() {
 
 function forecastText(text) {
   if (english()) return escapeHTML(text);
-  const names = { 'Partly Cloudy': '局部多云', 'Partly Cloudy (Day)': '局部多云',
+  const names = { 'Changeable':'天气多变', 'Partly Cloudy': '局部多云', 'Partly Cloudy (Day)': '局部多云',
     'Partly Cloudy (Night)': '局部多云', 'Cloudy': '多云', 'Showers': '阵雨',
     'Light Showers': '小阵雨', 'Thundery Showers': '雷阵雨', 'Heavy Thundery Showers': '强雷阵雨',
     'Fair': '晴', 'Fair (Day)': '晴', 'Fair (Night)': '晴', 'Fair & Warm': '晴热' };
@@ -299,7 +303,12 @@ function renderWeather(el = $('#wx'), detail = false) {
     return;
   }
   if (state.wxState === 'loading') {
-    el.innerHTML = `<span class="wx-dot"></span><span class="wx-line">${uiText('正在取 NEA 天气…')}</span>`;
+    el.innerHTML = `<span class="wx-dot"></span><span class="wx-line">${english()?'Loading weather…':'正在获取天气…'}</span>`;
+    return;
+  }
+  if (state.wxState==='opt-in') {
+    el.innerHTML=`<button class="home-prompt">${english()?'Enable local weather · share approximate area with Open-Meteo':'开启当地天气 · 向 Open-Meteo 提供大致区域'}</button>`;
+    el.firstElementChild.onclick=()=>{ walkStorage.setItem('globalWeather','yes'); loadWeather(); };
     return;
   }
   if (state.wxState === 'error' || !w) {
@@ -313,11 +322,12 @@ function renderWeather(el = $('#wx'), detail = false) {
   const pawTxt = w.pavementC == null ? uiText('路面温度暂无估算') : `${uiText('估算路面')} ${Math.round(w.pavementC)}°`;
   const hotNote = heat === 2 ? uiText(' · 可能烫脚，建议晚点走') : heat ? uiText(' · 当心烫脚') : '';
 
-  const rainLabel = w.rainMm == null ? uiText('暂无雨量数据') : w.rainMm > 0 ? uiText('附近测到雨') : uiText('附近未测到雨');
+  const global=w.source==='Open-Meteo';
+  const rainLabel = global ? (english()?'Model forecast':'模型预报') : w.rainMm == null ? uiText('暂无雨量数据') : w.rainMm > 0 ? uiText('附近测到雨') : uiText('附近未测到雨');
   const outlook = w.forecast ? `${w.forecastEnd ? english() ? 'Until '+sgTime(w.forecastEnd) : sgTime(w.forecastEnd)+' 前' : ''}${w.forecastEnd?' · ':''}${forecastText(w.forecast)}` : uiText('预报暂缺');
   const wet = w.rainMm>0 || w.rainRisk>.5;
   if (!detail) {
-    const summary = w.rainMm>0 ? rainLabel : w.forecast ? forecastText(w.forecast) : rainLabel;
+    const summary = global && w.rainMm>0 ? (english()?'Precipitation':'有降水') : w.rainMm>0 ? rainLabel : w.forecast ? forecastText(w.forecast) : rainLabel;
     el.innerHTML = `<button class="weather-line" aria-haspopup="dialog" data-weather>
       <strong>${w.airC==null?'':Math.round(w.airC)+'°'}</strong>
       <span>${summary}</span><small>${escapeHTML(w.area || '')}</small>
@@ -336,12 +346,14 @@ function renderWeather(el = $('#wx'), detail = false) {
     <div class="wx-outlook">${uiText('两小时预报')} · ${outlook}</div>
     <p>${advice}</p>
     <span class="bay-ground"><i class="wx-dot ${dot}"></i>${pawTxt}${hotNote}</span>`;
+  addHourlyForecast(el,weatherOrigin(),w);
+  if (global) return refreshControl('Open-Meteo · '+forecastClock(w,w.airAt));
   refreshControl(['NEA', w.airAt && uiText('气温 ')+sgTime(w.airAt), w.rainAt && uiText('雨量 ')+sgTime(w.rainAt)].filter(Boolean).join(' · '));
 }
 
 function bayScene(w, date = new Date()) {
   const hour = (date.getUTCHours() + 8) % 24;
-  const night = hour < 7 || hour >= 19;
+  const night = w?.night ?? (hour < 7 || hour >= 19);
   const rain = w?.rainMm > 0;
   const tone = rain ? 'rain' : !w?.forecast ? 'unknown' : w.rainRisk > 0.5 || /cloud|haze|mist/i.test(w.forecast) ? 'cloud' : 'clear';
   return {night, tone, image: rain ? 'rain' : night ? 'night' : 'day'};
@@ -402,6 +414,10 @@ function scoreRoute(r) {
   // 用户自己建的路线稍微提一点：自己走出来的，值得被看见
   if (r.mine) s += 10;
 
+  if (typeof trackList!=='undefined' && trackList.length>=3 && !state.minutes && r.walkMin>0) {
+    const pattern=walkPattern(trackList);
+    if (pattern.learned) s+=Math.max(0,10-Math.abs(pattern.minutes-r.walkMin)/2);
+  }
   if (state.visited.has(r.id)) s -= 6;
   return s;
 }
@@ -424,7 +440,7 @@ function inRange(km, range) {
 }
 
 function parksInRange(range) {
-  if (!routeOrigin()) return [];
+  if (!routeOrigin() || !singapore(routeOrigin())) return [];
   return PET_PARKS.map(park => ({...park, km:haversineM(routeOrigin(),park)/1000}))
     .filter(p => inRange(p.km, range)).sort((a,b) => a.km-b.km);
 }
@@ -446,6 +462,7 @@ function parkIdeas(parks, today = false) {
 
 function filteredRoutes() {
   return ROUTES.filter(r =>
+    (!Number.isFinite(routeOrigin()?.lat) || singapore(routeOrigin()) || (r.mine && routeHomeKm(r)!=null && routeHomeKm(r)<50)) &&
     (!state.range || state.range === 'all' || inRange(routeHomeKm(r),state.range)) &&
     (!state.onlySaved || state.favorites.has(r.id)) &&
     (!state.minutes || (r.walkMin > 0 && r.walkMin <= state.minutes)) &&
@@ -527,6 +544,9 @@ function routeCard(r, i) {
 function reasonFor(r) {
   const w = routeWeather();
   const bits = [];
+  const pattern=walkPattern(trackList);
+  if (pattern.learned && r.walkMin>0 && Math.abs(pattern.minutes-r.walkMin)<=5)
+    bits.push(english()?'Close to your usual walk duration':'和你们平常的散步时长接近');
   const matches = PREFERENCES.filter(([key,,test]) => state.preferences.includes(key) && test(r));
   if (matches.length) bits.push(english() ? 'Matches '+matches.slice(0,2).map(p=>uiText(p[1])).join(', ') : '符合你选的「' + matches.map(p => p[1]).slice(0,2).join('、') + '」');
 
@@ -1176,8 +1196,9 @@ function renderExplore() {
   <div class="walk-intro"><h1>${uiText('推荐路线')}</h1></div>
   ${originSwitch()}
   <button class="home-line" data-edit-home><b>${routeOrigin() ? escapeHTML(routeOrigin()===HERE?uiText('当前位置'):originLabel()) : uiText('全岛精选')}</b><span>${uiText(HOME.configured?'修改出发地':'设置出发地')} ›</span></button>
-  ${routeOrigin() ? `<div class="range-tabs">${[['local','2 km 内'],['near','2–5 km'],['far','5 km 外'],['all','全岛']].map(([key,label]) =>
+  ${routeOrigin() ? `<div class="range-tabs">${[['local','2 km 内'],['near','2–5 km'],['far','5 km 外'],['all',singapore(routeOrigin())?'全岛':english()?'All':'全部']].map(([key,label]) =>
     `<button data-range="${key}" aria-pressed="${state.range === key}">${uiText(label)}</button>`).join('')}</div>` : ''}
+  ${routeOrigin() ? loopPlanner() : ''}
   <div class="explore-tools">
     <button data-saved aria-pressed="${state.onlySaved}">${uiText('收藏')} ${state.favorites.size}</button>
     <button data-map aria-pressed="${state.mapOpen}">${uiText('起点地图')}</button>
@@ -1289,6 +1310,7 @@ function renderJournal() {
     <button class="ob-cta" data-start-gps>${uiText('记录第一次散步')}</button>
     </section>` : ''}
     ${autoSyncControl()}
+    ${trackList.length ? `<div class="memory-tabs"><button data-week>${english()?'Weekly journal':'散步周记'}</button><button data-month>${english()?'Monthly memories':'月度回忆'}</button></div><button class="atlas-entry" data-footprints>${icon('map')} ${english()?'Our footprints':'一起走过的路'} <span>›</span></button>` : ''}
     ${trackList.length ? trackListHTML() : ''}
     ${journal.walks.some(w => !w.track_id) ? walkLogHTML() : ''}
     ${state.visited.size ? `<details class="walk-history"><summary>${uiText('走过的路线')} · ${state.visited.size}</summary>
@@ -1599,6 +1621,8 @@ function render() {
 
   showDraft();
   $$('[data-fav]', main).forEach(b => b.onclick = () => toggleFavorite(b.dataset.fav));
+  const loops=$('.loops',main);
+  if (loops) bindLoops(loops);
   const explore = $('[data-explore]');
   if ($('.home-line',main)) $('.home-line',main).onclick = openHomePicker;
   if (explore) explore.onclick = () => {
@@ -1700,6 +1724,12 @@ function render() {
   if (state.tab === 'profile') bindProfile();
 
   // 轨迹卡片：点开回顾地图
+  const atlasButton = $('[data-footprints]');
+  if (atlasButton) {
+    atlasButton.onclick=openFootprints;
+    $('[data-week]').onclick=()=>openMemories(true);
+    $('[data-month]').onclick=()=>openMemories(false);
+  }
   $$('[data-track-uid]').forEach(c => {
     const rec = trackList.find(t => String(t.uid) === c.dataset.trackUid);
     const thumb = $('[data-thumb]', c);

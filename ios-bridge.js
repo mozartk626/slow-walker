@@ -38,7 +38,7 @@ window.nativeWalk = (() => {
   async function begin() {
     if (!plugin) throw new Error('原生定位组件未加载，请重新打开 App。');
     if (GPS.owner !== walkOwner()) throw new Error('请切回开始记录的账号。');
-    await plugin.begin({owner:GPS.owner});
+    await plugin.begin({owner:GPS.owner,elapsed:GPS.elapsed / 1000,english:english()});
     GPS.generation++;
     GPS.paused = false;
     GPS.error = null;
@@ -134,5 +134,11 @@ window.walkMap = (() => {
         title:index===pts.length-1 ? uiText('散步路线') : uiText('走到这里')});
     } catch { alert(uiText('暂时无法打开地图，仍可在日记里回放轨迹。')); }
   }
-  return {update,hide,review};
+  async function atlas(entries,title) {
+    const points = entries.flatMap(({legs})=>legs.flatMap(leg=>
+      leg.map((p,i)=>[p.lat,p.lng,34,129,110,i===0?1:0,0])));
+    try { await plugin.show({english:english(),review:true,atlas:true,title,points}); }
+    catch { alert(uiText('暂时无法打开地图，仍可在日记里回放轨迹。')); }
+  }
+  return {update,hide,review,atlas};
 })();

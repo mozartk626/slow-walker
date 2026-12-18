@@ -112,6 +112,15 @@ final class WalkLocation: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelegate
     let pluginMethods: [CAPPluginMethod] = ["nearbyFix", "begin", "read", "pause", "clear", "recordingState"].map {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
+    private var liveStorage: AnyObject?
+    @available(iOS 16.2, *)
+    private var live: WalkLiveSession {
+        if let existing = liveStorage as? WalkLiveSession { return existing }
+        let session = WalkLiveSession()
+        liveStorage = session
+        return session
+    }
+
     private lazy var manager: CLLocationManager = {
         let m = CLLocationManager()
         m.delegate = self
@@ -247,6 +256,9 @@ final class WalkLocation: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelegate
             manager.allowsBackgroundLocationUpdates = true
             manager.startUpdatingLocation()
             startMotion()
+            if #available(iOS 16.2, *) {
+                live.begin(elapsed: call.getDouble("elapsed") ?? 0, english: call.getBool("english") ?? false)
+            }
             call.resolve()
         } catch { stop(); call.reject("本机存储不可用，未开始记录。") }
     }
@@ -290,6 +302,7 @@ final class WalkLocation: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelegate
                     row["motionSpeed"] = estimate
                 }
                 try WalkLog.append(row, to: handle)
+                if #available(iOS 16.2, *), abs(p.timestamp.timeIntervalSinceNow) < 30 { live.fix() }
                 first = false
                 lastTime = t
                 warning = ""
@@ -306,7 +319,10 @@ final class WalkLocation: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelegate
         if (error as? CLError)?.code == .denied { stop() }
     }
 
-    private func stop() {
+    private func stop(pausing: Bool = false) {
+        if #available(iOS 16.2, *) {
+            if pausing { live.pause() } else { live.finish() }
+        }
         leg = UUID()
         pedometer.stopUpdates()
         activities.stopActivityUpdates()
@@ -330,7 +346,8 @@ final class WalkLocation: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelegate
                     call.resolve(["running": recording && self.file != nil])
                     return
                 }
-                if recording && mode != "read" { self.stop() }
+                if recording && mode != "read" { self.stop(pausing: mode == "pause") }
+                else if mode == "clear", self.active == nil, #available(iOS 16.2, *) { self.live.finish() }
                 if mode == "clear" {
                     if FileManager.default.fileExists(atPath: path.path) {
                         try FileManager.default.removeItem(at: path)

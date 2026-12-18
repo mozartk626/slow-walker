@@ -177,7 +177,7 @@ function openHomePicker() {
   dialog.innerHTML = `
     <div class="ob-tools"><b>${uiText('常用出发地')}</b><button data-dismiss autofocus>${HOME.configured ? uiText('取消') : uiText('暂时跳过')}</button></div>
     <h2 id="home-title">${uiText('你们平时从哪里出发？')}</h2>
-    <p>${uiText('输入新加坡六位邮编，推荐家附近的路线。无需楼层或单元号。')}</p>
+    <p>${english()?'Use a Singapore postal code or search for a city or neighbourhood worldwide.':'新加坡可输入六位邮编，其他地区可搜索城市或街区。'}</p>
     <div class="home-modes">
       <button data-mode="postal" aria-pressed="true">${uiText('邮编')}</button>
       <button data-mode="area" aria-pressed="false">${uiText('街区 / 地铁站')}</button>
@@ -190,6 +190,7 @@ function openHomePicker() {
     <div class="ob-home-results" aria-live="polite"></div>
     <button data-home-gps>${uiText('◎ 使用当前位置')}</button>
     <p class="ob-home-tip">${uiText('确认后，出发地坐标和区域名保存在这台设备上。首页只显示区域名。')}</p>
+    <small>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></small>
     <p class="ob-home-tip postal-credit">${uiText('邮编来自')} <a href="https://github.com/faezlatiff/SingaporePostalToLatLong" target="_blank" rel="noopener">${uiText('OneMap 公开快照（2023 年 7 月）')}</a> · <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">${uiText('开放数据许可')}</a></p>
     ${HOME.configured ? `<button data-remove-home>${uiText('清除常用出发地')}</button>` : ''}`;
   document.body.appendChild(dialog);
@@ -243,11 +244,11 @@ function openHomePicker() {
   }
   $$('[data-mode]',dialog).forEach(b => b.onclick = () => switchMode(b.dataset.mode === 'postal'));
   function confirmPoint(lat,lng,detail) {
-    if (!(lat > 1.1 && lat < 1.5 && lng > 103.55 && lng < 104.15)) {
-      results.textContent = uiText('位置超出新加坡服务范围，请改用邮编或街区。');
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat)>90 || Math.abs(lng)>180) {
+      results.textContent = uiText('无法定位');
       return;
     }
-    const label = nearestArea(lat,lng);
+    const label = singapore({lat,lng}) ? nearestArea(lat,lng) : (english()?'Home area':'常用出发地');
     results.innerHTML = `<div class="home-match"><strong>${escapeHTML(detail)}</strong>
       <small>${english()?'Home area':'常用出发地区域'} · ${escapeHTML(label)}</small>
       <button data-confirm-home>${uiText('设为常用出发地')}</button></div>`;
@@ -306,7 +307,7 @@ function openHomePicker() {
     if (exact.length) return display(exact);
     results.textContent = uiText('正在查找…');
     try {
-      const res = await fetch('https://nominatim.openstreetmap.org/search?format=json&countrycodes=sg&limit=6&q=' + encodeURIComponent(query));
+      const res = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=6&q=' + encodeURIComponent(query));
       const rows = await res.json();
       if (!valid() || current !== request) return;
       display(rows.map(r => [r.display_name.split(',').slice(0,2).join(' · '), Number(r.lat), Number(r.lon)])
