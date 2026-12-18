@@ -1807,12 +1807,10 @@ function render() {
 const walkButton = $('.walk-launch');
 function walkAction() {
   if (GPS.active) return GPS.paused ? 'paused' : 'live';
-  if (state.tab !== 'today') return 'home';
   return 'start';
 }
 const walkLabels = {
   start:['随便走走','随便走走，开始记录散步'],
-  home:['回首页','回到首页'],
   live:['散步中','返回正在记录的散步'],
   paused:['已暂停','返回已暂停的散步']
 };
@@ -1826,9 +1824,7 @@ function updateWalkButton() {
 }
 walkButton.onclick = () => {
   if (GPS.starting || GPS.transition) return;
-  const action = walkAction();
   if (GPS.active) return restoreWalk();
-  if (action === 'home') return $('.brand').click();
   openGpsRecord();
 };
 
@@ -1993,9 +1989,23 @@ bindReturnSwipe($('#main'));
 
 $$('[data-tab]').forEach(t => t.onclick = event => {
   event.preventDefault();
+  const changed=state.tab!==t.dataset.tab;
   state.tab = t.dataset.tab;
   window.scrollTo(0, 0);
   render();
+  const key='return-hint-'+state.tab;
+  if (changed && state.tab!=='today' && !GPS.active && !store.get(key,false) &&
+      matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+    store.set(key,true);
+    const main=$('#main');
+    const offset=state.tab==='profile'?12:-12;
+    const hint=main.animate([
+      {transform:'none'}, {transform:'translateX('+offset+'px)',offset:.38}, {transform:'none'}
+    ],{duration:460,easing:'ease-in-out'});
+    const cancel=()=>hint.cancel();
+    main.addEventListener('pointerdown',cancel,{once:true});
+    hint.onfinish=hint.oncancel=()=>main.removeEventListener('pointerdown',cancel);
+  }
 });
 
 $('#sheet').addEventListener('click', e => {

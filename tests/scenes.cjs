@@ -189,7 +189,7 @@ const fs=require('node:fs');
       await settled();
       assert.equal(await page.evaluate(()=>state.tab),ms===50?'profile':'today');
     }
-    await page.click('.walk-launch');
+    await page.click('.brand');
     await page.waitForSelector('.bay');
     const layouts={};
     for(const id of ['illustration','photo','quiet']){
@@ -336,7 +336,7 @@ const fs=require('node:fs');
     assert.match(hiddenPrompts,/Walk not started/);
     assert.doesNotMatch(hiddenPrompts,/[一-龥]/);
     assert.doesNotMatch(await page.innerText('#main'),/[一-龥]/);
-    await page.click('.walk-launch');
+    await page.click('.brand');
     for(const [width,height] of [[320,568],[375,667],[393,852]]) {
       await page.setViewportSize({width,height});
       assert(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight && document.documentElement.scrollWidth<=innerWidth));

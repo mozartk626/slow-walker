@@ -173,9 +173,14 @@ const path = require('node:path');
     await click('[data-close]');
     for (const tab of ['explore','profile']) {
       await click('[data-tab='+tab+']');
-      assert.equal(await page.innerText('.walk-launch'),'回首页');
+      assert.equal(await page.innerText('.walk-launch'),'随便走走');
+      assert.equal(await page.locator('.go-home').count(),0);
+      await page.evaluate(()=>{window.allow=false;});
       await snap('home-from-'+tab);
       await click('.walk-launch');
+      await click('[data-gps-close]');
+      assert.equal(await page.evaluate(()=>state.tab),tab);
+      await click('.brand');
       assert(await page.evaluate(()=>state.tab==='today' && scrollY===0 && !GPS.active));
     }
     await page.evaluate(()=>window.scrollTo(0,350));

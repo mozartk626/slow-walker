@@ -2019,7 +2019,6 @@ body:not(.at-home) .brand::before {content:"‹";font:26px/1 sans-serif}
 
 .walk-launch svg {display:none}
 .walk-launch[data-action=start] svg:first-child,
-.walk-launch[data-action=home] .go-home,
 .walk-launch:is([data-action=live],[data-action=paused]) .go-live {display:block}
 .walk-launch svg:not(:first-child) {transform:none;width:30px}
 .walk-launch[data-action=live] {background:linear-gradient(155deg,#22976c,#075b48)}
