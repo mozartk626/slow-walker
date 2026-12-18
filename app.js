@@ -264,8 +264,7 @@ function forecastText(text) {
   return escapeHTML(names[text] || text || '—');
 }
 
-function renderWeather() {
-  const el = $('#wx');
+function renderWeather(el = $('#wx'), detail = false) {
   if (!el) return;
   const w = state.weather;
   function locationControl() {
@@ -292,7 +291,10 @@ function renderWeather() {
 
   if (state.wxState === 'unset') {
     el.innerHTML = `<button class="home-prompt" data-edit-home>${uiText('选择家附近的街区，查看当地天气 ›')}</button>`;
-    el.firstElementChild.onclick = openHomePicker;
+    el.firstElementChild.onclick = () => {
+      el.closest('dialog')?.close();
+      openHomePicker();
+    };
     locationControl();
     return;
   }
@@ -312,12 +314,27 @@ function renderWeather() {
   const hotNote = heat === 2 ? uiText(' · 可能烫脚，建议晚点走') : heat ? uiText(' · 当心烫脚') : '';
 
   const rainLabel = w.rainMm == null ? uiText('暂无雨量数据') : w.rainMm > 0 ? uiText('附近测到雨') : uiText('附近未测到雨');
-  const outlook = w.forecast ? `${w.forecastEnd ? english() ? 'Until '+sgTime(w.forecastEnd) : sgTime(w.forecastEnd)+' 前' : uiText('两小时预报')} · ${forecastText(w.forecast)}` : uiText('预报暂缺');
+  const outlook = w.forecast ? `${w.forecastEnd ? english() ? 'Until '+sgTime(w.forecastEnd) : sgTime(w.forecastEnd)+' 前' : ''}${w.forecastEnd?' · ':''}${forecastText(w.forecast)}` : uiText('预报暂缺');
+  const wet = w.rainMm>0 || w.rainRisk>.5;
+  if (!detail) {
+    const summary = w.rainMm>0 ? rainLabel : w.forecast ? forecastText(w.forecast) : rainLabel;
+    el.innerHTML = `<button class="weather-line" aria-haspopup="dialog" data-weather>
+      <strong>${w.airC==null?'':Math.round(w.airC)+'°'}</strong>
+      <span>${summary}</span><small>${escapeHTML(w.area || '')}</small>
+      </button>
+      ${heat ? `<div class="bay-ground"><i class="wx-dot ${dot}"></i>${pawTxt}${hotNote}</div>` : ''}`;
+    el.querySelector('button').onclick = showWeatherDetails;
+    return;
+  }
+  const advice = heat ? (english()?'Wait for the pavement to cool.':'等路面凉下来再出发。') :
+    wet ? (english()?'Check the rain before setting out.':'出发前再看看雨势，避开雷雨。') :
+    (english()?'Bring water and take the shady path.':'带上水，沿着树荫慢慢走。');
   el.innerHTML = `
     <div class="bay-reading"><strong>${w.airC == null ? '—' : Math.round(w.airC)+'°'}</strong>
       <div>${escapeHTML(w.area || uiText('附近'))}<small>${rainLabel}${w.uv == null ? '' : ' · UV '+w.uv}</small></div>
     </div>
-    <div class="wx-outlook">${outlook}</div>
+    <div class="wx-outlook">${uiText('两小时预报')} · ${outlook}</div>
+    <p>${advice}</p>
     <span class="bay-ground"><i class="wx-dot ${dot}"></i>${pawTxt}${hotNote}</span>`;
   refreshControl(['NEA', w.airAt && uiText('气温 ')+sgTime(w.airAt), w.rainAt && uiText('雨量 ')+sgTime(w.rainAt)].filter(Boolean).join(' · '));
 }
@@ -772,7 +789,22 @@ const scenePhotos = [
   {src:'art/views/orchid-path.jpg', focus:62, zh:'新加坡植物园', en:'Singapore Botanic Gardens', author:'Annie Spratt', url:'https://unsplash.com/photos/pathway-surrounded-by-plants-during-day-deHOEUf7X4M'},
   {src:'art/views/reflections.jpg', focus:39, zh:'新加坡植物园', en:'Singapore Botanic Gardens', author:'Christian Anasco', url:'https://unsplash.com/photos/green-trees-beside-river-under-blue-sky-during-daytime-5FsBZaMNyOc'},
   {src:'art/views/canna.jpg', focus:53, zh:'新加坡植物园', en:'Singapore Botanic Gardens', author:'Madhav Kurup', url:'https://unsplash.com/photos/yellow-canna-lily-by-pond-U_WgC0zQJYk'},
-  {src:'art/views/east-dusk.jpg', focus:52, zh:'东海岸公园', en:'East Coast Park', author:'Nguyen Thu Hoai', url:'https://unsplash.com/photos/park-near-body-of-water-IzuokvBbLfw'}
+  {src:'art/views/east-dusk.jpg', focus:52, zh:'东海岸公园', en:'East Coast Park', author:'Nguyen Thu Hoai', url:'https://unsplash.com/photos/park-near-body-of-water-IzuokvBbLfw'},
+  {src:'art/views/changi-surf.webp', focus:49, zh:'樟宜海滩公园', en:'Changi Beach Park', author:'Hongbin', url:'https://unsplash.com/photos/a-bird-standing-on-top-of-a-sandy-beach-next-to-the-ocean-1jlk8PS6s2M'},
+  {src:'art/views/clementi.webp', focus:41, zh:'金文泰森林', en:'Clementi Forest', author:'Joylynn Goh', url:'https://unsplash.com/photos/a-lush-green-forest-filled-with-lots-of-trees-I4gQekaiKgk'},
+  {src:'art/views/twin-palms.webp', focus:49, zh:'圣淘沙', en:'Sentosa', author:'Sohan Rayguru', url:'https://unsplash.com/photos/a-couple-of-palm-trees-sitting-on-top-of-a-sandy-beach-enr8Q5Cf5Sk'},
+  {src:'art/views/garden-arch.webp', focus:50, zh:'新加坡植物园', en:'Botanic Gardens', author:'Simon Wiedensohler', url:'https://unsplash.com/photos/a-path-through-a-forest-Vwn22__EsFs'},
+  {src:'art/views/ubin-mist.webp', focus:55, zh:'乌敏岛', en:'Pulau Ubin', author:'Jeremy Kwok', url:'https://unsplash.com/photos/green-trees-beside-lake-under-white-clouds-during-daytime-k8UW9oJCC78'},
+  {src:'art/views/leaning-palm.webp', focus:46, zh:'圣淘沙', en:'Sentosa', author:'Tobi', url:'https://unsplash.com/photos/green-palm-tree-on-beach-during-daytime-Gi77XPCfRA4'},
+  {src:'art/views/fern.webp', focus:51, zh:'金文泰森林', en:'Clementi Forest', author:'Joylynn Goh', url:'https://unsplash.com/photos/a-rope-wrapped-around-a-tree-in-the-middle-of-a-forest-ohr9op3X_9o'},
+  {src:'art/views/southern-islands.webp', focus:37, zh:'南部岛屿', en:'Southern Islands', author:'Amir Deljouyi', url:'https://unsplash.com/photos/a-group-of-islands-surrounded-by-water-0usebanTpGM'},
+  {src:'art/views/bamboo.webp', focus:69, zh:'新加坡植物园', en:'Botanic Gardens', author:'Antoinette Biehlmeier', url:'https://unsplash.com/photos/a-path-in-the-middle-of-a-lush-green-field-2Qa5DyTGXD4'},
+  {src:'art/views/east-sunset.webp', focus:39, zh:'东海岸公园', en:'East Coast Park', author:'Christoph Theisinger', url:'https://unsplash.com/photos/silhouette-of-trees-near-body-of-water-during-sunset-7ILPdqG7Qn0'},
+  {src:'art/views/ubin-blue.webp', focus:49, zh:'乌敏岛', en:'Pulau Ubin', author:'Afifi Zulkifle', url:'https://unsplash.com/photos/green-trees-beside-body-of-water-during-daytime-8G23UwFQ4hA'},
+  {src:'art/views/palawan.webp', focus:52, zh:'巴拉湾海滩', en:'Palawan Beach', author:'John Marvin De Jose', url:'https://unsplash.com/photos/palm-tree-near-body-of-water-during-daytime-8QBitO9u9oA'},
+  {src:'art/views/garden-lake.webp', focus:38, zh:'新加坡植物园', en:'Botanic Gardens', author:'Antoinette Biehlmeier', url:'https://unsplash.com/photos/a-body-of-water-surrounded-by-lush-green-trees-K_hcYJK8WgI'},
+  {src:'art/views/ubin-palm.webp', focus:50, zh:'乌敏岛', en:'Pulau Ubin', author:'Jeremy Kwok', url:'https://unsplash.com/photos/palm-tree-under-blue-sky-during-daytime-iBjNNO3exNE'},
+  {src:'art/views/east-shore.webp', focus:86, zh:'东海岸', en:'East Coast', author:'SnapSaga', url:'https://unsplash.com/photos/a-sandy-beach-with-palm-trees-and-the-ocean-in-the-background-QfljHCsb3yY'}
 ];
 function bayArt(weather) { return `art/views/adagio-${weather}.jpg`; }
 const drawings = [
@@ -804,9 +836,69 @@ function scenePicture(selected,src,image) {
     </picture>`;
 }
 
+function showWeatherDetails() {
+  if (document.querySelector('dialog[open]')) return;
+  const panel = document.createElement('dialog');
+  panel.className = 'scene-panel forecast-panel';
+  panel.setAttribute('aria-labelledby','weather-heading');
+  panel.innerHTML = `<header><h2 id="weather-heading">${english()?'Walking weather':'散步天气'}</h2>
+    <button aria-label="${english()?'Close':'关闭'}">×</button></header><div data-forecast></div>`;
+  document.body.append(panel);
+  panel.querySelector('button').onclick = () => panel.close();
+  panel.onclick = e => { if (e.target===panel && e.clientY<panel.getBoundingClientRect().top) panel.close(); };
+  let down;
+  panel.addEventListener('touchstart',e=>{
+    down = panel.scrollTop===0 && e.touches.length===1 ? e.touches[0].clientY : null;
+  },{passive:true});
+  panel.addEventListener('touchend',e=>{
+    if (down!=null && e.changedTouches[0].clientY-down>70) panel.close();
+    down=null;
+  },{passive:true});
+  panel.onclose = () => panel.remove();
+  renderWeather(panel.querySelector('[data-forecast]'),true);
+  panel.showModal();
+}
+
+function sceneKeepsakes() {
+  const saved = store.get('saved-scenes',[]);
+  return Array.isArray(saved) ? saved : [];
+}
+function saveScene(bay) {
+  const image = bay.querySelector('.bay-art');
+  const src = image.currentSrc.endsWith('/'+bayArt('compact')) ? bayArt('compact') : image.getAttribute('src');
+  const entry = bay.reading || null;
+  const items = sceneKeepsakes();
+  const exists = items.some(item=>item.src===src && item.entry?.[0]===entry?.[0]);
+  if (!exists) store.set('saved-scenes',[{src,entry},...items]);
+  const ok = exists || sceneKeepsakes().length>items.length;
+  const feedback = document.createElement('div');
+  feedback.className='scene-feedback';
+  feedback.role='status';
+  feedback.textContent = ok ? (english()?'♥ Saved to Me':'♥ 已收藏到我的') : (english()?'Could not save':'未能保存');
+  bay.querySelector('.scene-feedback')?.remove();
+  bay.append(feedback);
+  setTimeout(()=>feedback.remove(),1600);
+  if (ok) {
+    if (window.Capacitor?.Plugins?.WalkLocation?.favoritePulse) {
+      window.Capacitor.Plugins.WalkLocation.favoritePulse().catch(()=>{});
+    } else navigator.vibrate?.(18);
+  }
+}
+function canHideHomeControls() {
+  return !GPS.active && !$('.resume-btn') && !(state.weather?.rainMm>0) &&
+    !(state.weather?.rainRisk>.5) && !pawRisk(state.weather);
+}
+function setSceneryOnly(active) {
+  document.body.classList.toggle('scenery-only',active);
+  $('.tabbar').inert = active || $('#sheet').classList.contains('open');
+  const bay = $('.bay');
+  if (!bay) return;
+  bay.querySelector('.bay-copy').inert=active;
+  bay.querySelector('[data-immerse]').setAttribute('aria-pressed',String(active));
+}
 function bindViewChange(bay) {
   const button = bay.querySelector('[data-change-view]');
-  if (!button) return;
+  bay.reading = bay.querySelector('.daily-note') ? homeReading().entry : null;
   const scene = homeScene()[0];
   const {views,selected} = currentView(scene);
   const message = button.querySelector('span');
@@ -814,7 +906,7 @@ function bindViewChange(bay) {
   const index = views.length ? (views.indexOf(selected)+1)%views.length : -1;
   const upcoming = views[index];
   const motion = matchMedia('(prefers-reduced-motion: no-preference)');
-  let start, ready = false, layer, loaded;
+  let start, layer, loaded, hold;
   // Keep the next decoded picture behind the fixed weather and typography.
   function prepare() {
     if (loaded) return loaded;
@@ -837,8 +929,8 @@ function bindViewChange(bay) {
     layer.style.transform = `translateY(${-hidden*.16}px) scale(${1+hidden*.0004})`;
   }
   function reset() {
+    clearTimeout(hold);
     start = null;
-    ready = false;
     bay.classList.remove('pulling','ready');
     if (layer && !button.disabled) reveal(0);
     message.textContent = '';
@@ -846,7 +938,6 @@ function bindViewChange(bay) {
   async function next() {
     if (button.disabled || !bay.isConnected) return;
     start=null;
-    ready=false;
     button.disabled = true;
     bay.classList.remove('pulling','ready');
     message.textContent = '';
@@ -890,32 +981,68 @@ function bindViewChange(bay) {
     if (focused) updated.querySelector('[data-change-view]')?.focus({preventScroll:true});
   }
   if (upcoming && motion.matches) prepare();
+  const canChange = upcoming || bay.querySelector('.daily-note');
+  button.hidden = !canChange;
   button.onclick = next;
-  bay.addEventListener('touchstart',e=>{
-    if (button.disabled) return;
-    if (e.touches.length!==1 || scrollY>0 || e.target.closest('a,button,input')) return reset();
-    start = {clientX:e.touches[0].clientX,clientY:e.touches[0].clientY};
-  },{passive:true});
-  bay.addEventListener('touchmove',e=>{
-    if (!start || e.touches.length!==1 || innerHeight<531) return reset();
-    const dy=e.touches[0].clientY-start.clientY;
-    const dx=e.touches[0].clientX-start.clientX;
-    if (dy < -8 || Math.abs(dx)>Math.max(12,dy)) return reset();
-    if (dy<=0) return reset();
-    if (e.cancelable) e.preventDefault();
-    ready = dy>=72;
-    bay.classList.add('pulling');
-    if (upcoming && motion.matches) {
-      prepare();
-      reveal(Math.min(.86,dy/180));
+  const immersive = () => document.body.classList.contains('scenery-only');
+  const toggle = () => {
+    if (!immersive() && !canHideHomeControls()) return showWeatherDetails();
+    setSceneryOnly(!immersive());
+  };
+  bay.querySelector('[data-immerse]').onclick = toggle;
+  bay.querySelector('[data-save-scene]').onclick = () => saveScene(bay);
+  bay.oncontextmenu = e => { if (!e.target.closest('button')) e.preventDefault(); };
+  bay.onpointerdown = e => {
+    if (!e.isPrimary) return reset();
+    bay.querySelector(".gesture-intro")?.remove();
+    if (button.disabled || e.button!==0 || e.target.closest('button,a,input') || innerHeight<531 && e.pointerType==='touch') return;
+    if (e.pointerType==='touch' && (e.clientX<18 || e.clientX>innerWidth-18)) return;
+    start = {x:e.clientX,y:e.clientY,id:e.pointerId};
+    bay.setPointerCapture(e.pointerId);
+    hold = setTimeout(()=>{
+      if (!start || !bay.isConnected || owner!==walkOwner() || document.hidden || document.querySelector('dialog[open],#sheet.open')) return;
+      reset();
+      saveScene(bay);
+    },580);
+  };
+  bay.onpointermove = e => {
+    if (!start || e.pointerId!==start.id) return;
+    const dx=e.clientX-start.x, dy=e.clientY-start.y;
+    if (Math.hypot(dx,dy)>10) {
+      clearTimeout(hold);
+      start.moved=true;
     }
-    bay.classList.toggle('ready',ready);
-  },{passive:false});
-  bay.addEventListener('touchcancel',reset);
-  bay.addEventListener('touchend',()=>{
-    if (ready) next();
-    else if (!button.disabled) reset();
-  });
+    if (!start.moved) return;
+    const down=canChange && dy>0 && dy>Math.abs(dx)*1.2;
+    const ready=down && dy>=72;
+    bay.classList.toggle('pulling',!!down);
+    bay.classList.toggle('ready',!!ready);
+    if (upcoming && motion.matches && layer) reveal(down ? Math.min(.86,dy/180) : 0);
+  };
+  bay.onpointercancel = bay.onlostpointercapture = () => { if (start) reset(); };
+  bay.onpointerup = e => {
+    if (!start || e.pointerId!==start.id) return;
+    const dx=e.clientX-start.x, dy=e.clientY-start.y;
+    const tap=!start.moved && Math.hypot(dx,dy)<11;
+    clearTimeout(hold);
+    start=null;
+    if (canChange && dy>=72 && dy>Math.abs(dx)*1.2) return next();
+    reset();
+    if (tap) return toggle();
+    if (dy<=-60 && -dy>Math.abs(dx)*1.2) return showWeatherDetails();
+    if (isTabSwipe(dx,dy)) slideToTab(dx<0?'profile':'explore',dx);
+  };
+  if (store.get('onboard',false) && !store.get('gesture-intro',false) && !GPS.active) {
+    setTimeout(()=>{
+      if (!bay.isConnected || document.hidden || start || document.querySelector('dialog[open],.sheet.open') || immersive()) return;
+      const hint = document.createElement('div');
+      hint.className='gesture-intro';
+      hint.textContent=english()?'Swipe up for weather · Hold to save':'上滑看天气 · 长按收藏';
+      bay.append(hint);
+      store.set('gesture-intro',true);
+      setTimeout(()=>hint.remove(),3100);
+    },850);
+  }
 }
 
 const homeScenes = [
@@ -971,7 +1098,7 @@ function renderToday() {
   const caution = state.weather?.rainRisk > 0.5 || pawRisk(state.weather);
   const {night,tone,image} = bayScene(state.weather);
   const [scene] = homeScene();
-  const {views,selected,src} = currentView(scene,image);
+  const {selected,src} = currentView(scene,image);
   const warning = state.weather?.rainMm > 0 ? uiText('等雨停了再走吧。') :
     state.weather?.rainRisk > 0.5 ? uiText('预报有雨，晚点走？') : caution ? uiText('晚点再走吧。') : '';
   const note = store.get('notes',true) && !warning;
@@ -985,10 +1112,9 @@ function renderToday() {
       <div id="wx" aria-live="polite"></div>
     </div>
     ${scene==='photo'?`<small class="scene-credit">${english()?selected.en:selected.zh} · © ${selected.author}</small>`:''}
-    ${views.length || note ? `<button type="button" class="change-view" data-change-view aria-label="${note ? (english()?'Next reading':'换一句') : (english()?'Change scenery':'换一张风景')}">
-      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-      <span aria-live="polite"></span>
-    </button>` : ''}
+    <button class="home-key" data-immerse aria-pressed="false">${english()?'Toggle scenery only':'切换纯风景'}</button>
+    <button class="home-key" data-save-scene>${english()?'Save scene':'收藏画面'}</button>
+    <button class="home-key change-view" data-change-view>${note ? (english()?'Next reading':'换一句') : (english()?'Change scenery':'换一张风景')}<span role="status"></span></button>
   </section>
   `;
 }
@@ -1408,6 +1534,7 @@ async function showDraft() {
   button.dataset.resume = '';
   button.textContent = uiText('上次散步尚未结束 · 继续或保存 →');
   button.onclick = () => openGpsRecord();
+  if (document.body.classList.contains('scenery-only')) setSceneryOnly(false);
   main.prepend(button);
   // An iOS WebView can be recreated while Core Location is still recording.
   if (window.nativeWalk && await window.nativeWalk.isRunning().catch(() => false)
@@ -1596,6 +1723,14 @@ function render() {
 
   bindWalkDeletes();
   renderWeather();
+  const forecastPanel = document.querySelector('.forecast-panel[open]');
+  if (forecastPanel) {
+    if (state.tab==='today') renderWeather(forecastPanel.querySelector('[data-forecast]'),true);
+    else forecastPanel.close();
+  }
+  if (document.body.classList.contains('scenery-only')) {
+    setSceneryOnly(state.tab==='today' && canHideHomeControls());
+  }
 }
 
 
@@ -1627,6 +1762,47 @@ walkButton.onclick = () => {
   openGpsRecord();
 };
 
+function isTabSwipe(dx,dy) {
+  return Math.abs(dx)>=65 && Math.abs(dx)>Math.abs(dy)*1.2;
+}
+function slideToTab(tab,dx) {
+  $(`[data-tab="${tab}"]`).click();
+  if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+    $('#main').animate([{transform:`translateX(${dx<0?85:-85}%)`,opacity:.4},
+      {transform:'none',opacity:1}],{duration:310,easing:'ease-out'});
+  }
+}
+
+// Let native lists, maps, text fields and the system's screen-edge gestures win.
+function bindReturnSwipe(main) {
+  let start;
+  main.addEventListener('touchstart',e=>{
+    start=null;
+    if (state.tab==='today' || e.touches.length!==1 ||
+        e.target.closest('.filters,.start-map,.diary-photos,.track-map,.gps-map,input,textarea,select,[contenteditable]')) return;
+    const {clientX:x,clientY:y}=e.touches[0];
+    if (x<18 || x>innerWidth-18) return;
+    start={x,y,tab:state.tab,scroll:scrollY};
+  },{passive:true});
+  main.addEventListener('touchmove',e=>{
+    if (!start) return;
+    const dx=e.touches[0].clientX-start.x, dy=e.touches[0].clientY-start.y;
+    if (e.touches.length!==1 || (Math.abs(dy)>12 && Math.abs(dy)>=Math.abs(dx))) start=null;
+  },{passive:true});
+  main.addEventListener('touchcancel',()=>{ start=null; });
+  main.addEventListener('touchend',e=>{
+    const from=start;
+    start=null;
+    if (!from || state.tab!==from.tab || e.touches.length || Math.abs(scrollY-from.scroll)>8 ||
+        document.querySelector('dialog[open],#sheet.open')) return;
+    const dx=e.changedTouches[0].clientX-from.x, dy=e.changedTouches[0].clientY-from.y;
+    if (!isTabSwipe(dx,dy) || (from.tab==='profile' ? dx<0 : dx>0)) return;
+    if (e.cancelable) e.preventDefault();
+    slideToTab('today',dx);
+  },{passive:false});
+}
+bindReturnSwipe($('#main'));
+
 $$('[data-tab]').forEach(t => t.onclick = event => {
   event.preventDefault();
   state.tab = t.dataset.tab;
@@ -1638,7 +1814,10 @@ $('#sheet').addEventListener('click', e => {
   if (e.target.id === 'sheet') closeSheet();
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && !$('#onboarding')) closeSheet();
+  if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
+    if (document.body.classList.contains('scenery-only')) setSceneryOnly(false);
+    else closeSheet();
+  }
 });
 // A keyboard user must not be able to open a second sheet over an active walk.
 new MutationObserver(() => {

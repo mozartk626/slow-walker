@@ -66,6 +66,80 @@ const fs=require('node:fs');
         await touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:187,y:400+dy}]});
       }
     }
+    assert.equal(await page.isVisible('.brand'),false);
+    await page.touchscreen.tap(185,420);
+    await page.waitForSelector('.scenery-only .bay');
+    await capture('pure');
+    await page.waitForSelector('.tabbar',{state:'hidden'});
+    await page.touchscreen.tap(185,420);
+    await page.waitForSelector('.tabbar');
+    await page.tap('[data-weather]');
+    assert.match(await page.innerText('.forecast-panel'),/两小时预报/);
+    await page.click('.forecast-panel header button');
+    const send=(type,x)=>touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y:430}]});
+    for(let i=0;i<2;i++){
+      await send('touchStart',180);
+      await page.waitForSelector('.scene-feedback');
+      await page.waitForTimeout(620);
+      await send('touchEnd');
+    }
+    assert.equal(await page.evaluate(()=>sceneKeepsakes().length),1);
+    assert.equal(await page.isVisible('.tabbar'),true);
+    const settled=()=>page.evaluate(()=>Promise.all(document.querySelector('#main').getAnimations().map(a=>a.finished)));
+    for(const [tab,x] of [['profile',65],['explore',310]]){
+      await send('touchStart',180);
+      await send('touchMove',x);
+      await send('touchEnd');
+      await page.waitForSelector('[data-tab='+tab+'][aria-current=page]');
+      await settled();
+      if(tab==='profile'){
+        await page.click('.keepsakes summary');
+        await capture('favorites');
+        assert.equal(await page.locator('.keepsakes article').count(),1);
+        await page.click('[data-forget-scene]');
+        assert.equal(await page.locator('.keepsakes').count(),0);
+      }
+      // Wrong direction and short pulls must not change tabs or open a card.
+      for(const end of [x,215]){
+        await send('touchStart',180);
+        await send('touchMove',end);
+        await send('touchEnd');
+        assert.equal(await page.getAttribute('[data-tab='+tab+']','aria-current'),'page');
+      }
+      await send('touchStart',180);
+      await send('touchMove',tab==='profile'?310:65);
+      await send('touchEnd');
+      await page.waitForSelector('.bay');
+      await settled();
+      assert.equal(await page.locator('#sheet.open,dialog[open]').count(),0);
+      assert.equal(await page.getAttribute('.walk-launch','data-action'),'start');
+    }
+    await page.click('[data-tab=explore]');
+    await page.click('[data-map]');
+    const dragFrom=async(selector,dx,dy)=>{
+      const el=page.locator(selector).first();
+      await el.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+      const box=await el.boundingBox();
+      const x=box.x+box.width/2,y=box.y+box.height/2;
+      for(const [type,a,b] of [['touchStart',0,0],['touchMove',dx,dy],['touchEnd',0,0]]){
+        await touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:x+a,y:y+b}]});
+      }
+    };
+    await dragFrom('.start-map svg',-105,0);
+    assert.equal(await page.isVisible('.start-map'),true);
+    await page.click('[data-map]');
+    await dragFrom('.rcard',-74,-130);
+    assert.equal(await page.isVisible('.rcard'),true);
+    await page.waitForFunction(()=>{
+      if(window.lastScroll===scrollY) return ++window.stillFrames>=5;
+      window.lastScroll=scrollY;
+      window.stillFrames=0;
+      return false;
+    });
+    await dragFrom('.rcard',-110,0);
+    await page.waitForSelector('.bay');
+    await settled();
+    assert.equal(await page.locator('#sheet.open').count(),0);
     const layouts={};
     for(const id of ['illustration','photo','quiet']){
       await settings();
@@ -80,7 +154,7 @@ const fs=require('node:fs');
       if(process.env.PREVIEW)layouts[id]=await page.evaluate(()=>document.querySelector('.bay').outerHTML);
       const line=()=>page.innerText('.daily-note');
       const first=await line();
-      assert.equal(await page.innerText('[data-change-view]'),'');
+      assert.equal(await page.locator('[data-change-view] svg').count(),0);
       if(id==='quiet'){
         await pull(110);
         await page.waitForFunction(old=>document.querySelector('.daily-note').innerText!==old,first);
@@ -91,10 +165,18 @@ const fs=require('node:fs');
       const original=await src();
       await pull(30);
       await pull(-120);
+      await page.waitForSelector('.forecast-panel[open]');
+      await capture('weather-'+id);
+      await page.click('.forecast-panel header button');
       assert.equal(await src(),original);
       assert.equal(await line(),first);
       const previous=new Set();
-      const count=id==='photo'?5:4;
+      const count=id==='photo'?20:4;
+      if(id==='photo') {
+        const sources=await page.evaluate(()=>scenePhotos);
+        assert.equal(new Set(sources.map(s=>s.url)).size,count);
+        assert.ok(sources.every(s=>s.author && s.zh && s.en && s.url.startsWith('https://unsplash.com/photos/')));
+      }
       if(id==='photo'){
         await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:187,y:400}]});
         await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:187,y:504}]});
@@ -115,7 +197,7 @@ const fs=require('node:fs');
           assert.ok(height>=2200);
         }
         if(n===1) await pull(115);
-        else await page.click('[data-change-view]');
+        else await page.locator('[data-change-view]').press('Enter');
         await page.waitForFunction(old=>document.querySelector('.bay-art').getAttribute('src')!==old,before);
         await page.locator('.bay-art').evaluate(img=>img.decode());
         assert.notEqual(await line(),oldLine);

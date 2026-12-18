@@ -361,6 +361,16 @@ function renderProfile() {
   <button class="display-settings" data-scenes aria-haspopup="dialog">
     <img src="${homeScene()[3]}" alt=""><span><strong>${uiText('显示设置')}</strong><small>${uiText(homeScene()[1])} · ${english()?'English':'简体中文'}</small></span> ›
   </button>
+  ${sceneKeepsakes().length ? `<details class="keepsakes">
+    <summary>${english()?'Saved scenes':'收藏的风景'} · ${sceneKeepsakes().length}</summary>
+    <small>${english()?'On this device':'仅保存在本机'}</small>
+    ${sceneKeepsakes().map(({src,entry},i)=>{
+      const photo=scenePhotos.find(p=>p.src===src);
+      return `<article><img loading="lazy" src="${escapeHTML(src)}" alt="">
+        <div>${entry ? verseHTML(entry) : ''}
+        ${photo?`<small>${english()?photo.en:photo.zh} · © ${photo.author}</small>`:''}</div>
+        <button data-forget-scene="${i}" aria-label="${english()?'Remove from saved':'取消收藏'}">×</button></article>`;
+    }).join('')}</details>` : ''}
   ${st.count ? `<div class="walk-stats">
     <span><strong>${st.count}</strong>${uiText('次散步')}</span>
     <span><strong>${st.totalMin}</strong>${uiText('分钟')}</span>
@@ -434,6 +444,14 @@ function renderProfile() {
 }
 
 function bindProfile() {
+  document.querySelectorAll('[data-forget-scene]').forEach(button=>button.onclick=()=>{
+    const items=sceneKeepsakes();
+    items.splice(Number(button.dataset.forgetScene),1);
+    store.set('saved-scenes',items);
+    render();
+    const saved=document.querySelector('.keepsakes');
+    if (saved) saved.open=true;
+  });
   $('[data-scenes]').onclick = chooseScene;
   $('[data-settings]').onclick = () => {
     $('#settings').open = true;

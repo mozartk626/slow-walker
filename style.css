@@ -2102,15 +2102,12 @@ body:not(.at-home) .brand::before {content:"‹";font:26px/1 sans-serif}
 
 /* Pull down on the artwork or use the same action with a tap or keyboard. */
 html:has(body.at-home),body.at-home {overscroll-behavior-y:none}
-.bay:has(.change-view) {touch-action:pan-x pinch-zoom}
-.bay .change-view {position:absolute;display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 12px;border:0;border-radius:24px;cursor:pointer;font:700 12px var(--font);white-space:nowrap}
-.bay .change-view span:not(:empty) {margin-left:5px}
+.bay:has(.change-view) {touch-action:pinch-zoom}
 
 .at-home #main:has(.resume-btn) .scene-credit {bottom:224px}
 @media(max-height:530px) {
   .bay:has(.change-view) {touch-action:auto}
 }
-.bay.ready .change-view svg {transform:rotate(180deg)}
 .bay .scene-credit {bottom:76px;color:#fff;line-height:1.4;text-shadow:0 1px 4px black,0 0 8px black}
 .bay.photo::before,.bay.photo.night.rain::before {background:linear-gradient(#061626a8,#12253aa6 32%,transparent 47%,transparent 68%,#06131bb0 91%)}
 .bay.illustration :is(.bay-art,.scene-next) {object-position:center 68%;filter:none}
@@ -2137,9 +2134,6 @@ html:has(body.at-home),body.at-home {overscroll-behavior-y:none}
 .bay.illustration.night.rain::before {background:linear-gradient(#112138cf,#1121389e 34%,#10274120 65%)}
 .at-home .topbar {pointer-events:none}
 .at-home .topbar .brand {pointer-events:auto}
-.bay .change-view {inset:calc(7px + env(safe-area-inset-top)) 12px auto auto;transform:none;margin:0;background:transparent;color:inherit}
-.bay.pulling .change-view {transform:translateY(5px)}
-.bay.ready .change-view {background:#14574b;color:#fff}
 @media (max-aspect-ratio: 1/2) {
   .bay.illustration :is(.bay-art,.scene-next) {object-position:center bottom}
 }
@@ -2152,7 +2146,6 @@ html:has(body.at-home),body.at-home {overscroll-behavior-y:none}
 .view-sources li {display:flex;justify-content:space-between;gap:10px;margin:14px 0}
 .view-sources li a:last-child {flex:none}
 @media (prefers-reduced-motion:no-preference) {
-  .change-view,.change-view svg {transition:transform .2s,background .2s}
 
 }
 @media (max-height:780px), (min-aspect-ratio:1/2) {
@@ -2185,3 +2178,59 @@ html:has(body.at-home),body.at-home {overscroll-behavior-y:none}
     transition:clip-path .28s ease-out,transform .28s ease-out;
   }
 }
+
+/* The four gestures live on the scenery, never on the tab bar or a dialog. */
+.at-home .topbar {display:none}
+.at-home .bay {user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.bay picture,.bay .scene-credit {pointer-events:none}
+.bay .home-key {position:absolute;top:calc(env(safe-area-inset-top) + 8px);right:10px;clip-path:inset(50%);pointer-events:none}
+.bay .home-key:focus-visible,.bay .home-key:has(span:not(:empty)) {clip-path:none;pointer-events:auto;z-index:3;border:0;background:#154c42;color:white;padding:12px;border-radius:24px}
+.bay .weather-line {
+  display:inline-flex;gap:8px;align-items:center;justify-content:center;border:0;background:none;
+  font:600 14px var(--font);color:inherit;min-height:44px;cursor:pointer;padding:0 9px;text-shadow:inherit
+}
+.weather-line strong {font-size:22px;letter-spacing:-.04em}
+.weather-line small {font-size:12px;opacity:.9}
+.bay.photo .weather-line {text-shadow:0 1px 5px #061826}
+.bay .bay-ground {display:flex;width:fit-content;margin:0 auto}
+.bay:has(.daily-note) #wx {margin-top:5px}
+.bay .daily-note:not(:has(+ .verse-credit)) {padding-bottom:6px}
+.at-home .bay .bay-copy {top:calc(env(safe-area-inset-top) + clamp(25px,6vh,64px))}
+.bay .scene-credit {bottom:calc(59px + env(safe-area-inset-bottom))}
+.at-home.scenery-only .bay {height:100%}
+.scenery-only .bay-copy,.scenery-only .scene-credit,.scenery-only .tabbar,.scenery-only .bay::before,.scenery-only .gesture-intro {opacity:0;pointer-events:none;visibility:hidden}
+.scene-feedback,.gesture-intro {
+  position:absolute;bottom:16%;left:50%;transform:translateX(-50%);border-radius:30px;
+  background:#123731cc;color:#fff;padding:11px 18px;font:600 13px var(--font);white-space:nowrap;pointer-events:none
+}
+.scene-feedback {bottom:34%;font-size:15px}
+.forecast-panel {
+  position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,520px);max-width:100%;max-height:80dvh;
+  padding:23px 24px calc(22px + env(safe-area-inset-bottom));border-radius:30px 30px 0 0;
+  background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px)
+}
+.forecast-panel::backdrop {background:#0a20263d}
+.forecast-panel .bay-reading {display:flex;align-items:center;gap:18px;margin:18px 0}
+.forecast-panel .bay-reading strong {font-size:38px}
+.forecast-panel .bay-reading div {display:grid;gap:5px}
+.forecast-panel .bay-reading small,.forecast-panel .wx-refresh {color:var(--ink-2)}
+.forecast-panel .wx-outlook {font-weight:650}
+.forecast-panel button:not(header button) {display:block;background:none;color:inherit;border:none;padding:10px 0;min-height:44px;text-align:left;font:600 13px var(--font);cursor:pointer}
+.keepsakes {margin:18px 20px}
+.keepsakes summary {padding:10px 0;font-weight:700;cursor:pointer}
+.keepsakes article {display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.keepsakes img {width:23%;aspect-ratio:3/4;object-fit:cover;border-radius:14px}
+.keepsakes .daily-note {font:600 15px/1.5 var(--serif);margin:0}
+.keepsakes .verse-credit,.keepsakes small {font-size:11px;color:var(--ink-2)}
+.keepsakes button {margin-left:auto;border:0;background:none;color:inherit;font-size:22px;min-width:40px;min-height:44px}
+@media(prefers-reduced-motion:no-preference) {
+  .forecast-panel[open] {animation:weather-in .32s ease-out}
+  .scene-feedback {animation:soft-hint 1.6s both}
+  .gesture-intro {animation:soft-hint 3.1s both}
+  .at-home .bay-copy,.at-home .tabbar,.bay::before,.scene-credit {transition:opacity .28s,visibility .28s}
+  .at-home .walk-invite.bay {transition:height .42s ease-in-out}
+  .bay:not(.quiet) .bay-art {animation:slow-breath 26s ease-in-out infinite alternate}
+}
+@keyframes weather-in {from {transform:translateY(100%)}}
+@keyframes soft-hint {0%,100% {opacity:0;transform:translate(-50%,10px)} 18%,80% {opacity:1;transform:translate(-50%,0)}}
+@keyframes slow-breath {to {transform:scale(1.028)}}

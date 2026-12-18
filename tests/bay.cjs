@@ -17,7 +17,7 @@ const path=require('node:path');
     assert.equal(await page.title(),'Slow Walk');
     assert.match(await page.innerText('.ob-logo'),/Slow\s*Walk$/);
     await page.click('[data-ob-skip]');
-    assert.match(await page.innerText('.brand'),/^Slow\s*Walk$/);
+    assert.equal(await page.isVisible('.brand'),false);
     await page.evaluate(()=>{
       walkStorage.setItem('walk:dog_name','Adagio');
       window.sceneAt=bayScene;

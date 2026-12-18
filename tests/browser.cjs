@@ -256,7 +256,7 @@ const path = require('node:path');
     for (const width of [320,430]) {
       await page.setViewportSize({width,height:780});
       for (const tab of ['today','explore','profile']) {
-        await click('[data-tab='+tab+']');
+        if (tab!=='today' || !await page.isVisible('.bay')) await click('[data-tab='+tab+']');
         await snap(tab+width);
       }
     }
