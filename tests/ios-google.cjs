@@ -40,7 +40,7 @@ const path = require('node:path');
     await page.click('[data-ob-skip]');
     await page.evaluate(()=>TrackStore.saveLocal({id:'guest-only',points:[]}));
     await page.click('[data-tab=profile]');
-    await page.click('[data-account]');
+    await page.click('[data-options]');await page.click('[data-account]');
     await page.click('[data-gmail]');
     await page.waitForFunction(()=>challenges.length===1 && !document.querySelector('[data-gmail]').disabled);
     assert.equal(exchanges.length,0);

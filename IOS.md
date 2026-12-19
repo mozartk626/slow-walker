@@ -93,3 +93,10 @@ iOS 由 ASWebAuthenticationSession 接收本次登录的回调。Supabase SDK �
 ### 测试说明草稿
 
 请先在户外开始一次散步，拍一张照片，锁屏走几分钟，接听一次电话，再暂停并继续。结束保存后，检查计时、照片标记、停留时间及回放。进入「我的」查看周记、月度回忆和足迹图。在「推荐路线」试一次环线查询。反馈时请注明设备型号、系统版本、问题发生时间和操作步骤，避免附带住址或完整私人轨迹。
+
+## Build 16 散步与发现
+
+- 升级前在已有 v2 的测试库执行 `supabase-schema-v5.sql`，验证后再迁移生产库。多图、公开路段、同地点聚合、举报和纠错依赖此次迁移。旧库仍可发布普通单图。发布前确认照片、名称和选点不会暴露住址。
+- 在受限的数据库管理界面处理 `spot_reports`。复核后将 decision 从 pending 改为 dismissed 或 hidden。存在 hidden 决定时，其他普通用户看不到帖子，作者仍可查看。隐藏不会撤销已有的公开图片链接。如需移除文件，请在存储管理端单独处理。客户端不得使用 service_role。
+- 回归测试运行 `npm test`。安装隔离数据库依赖后可运行 `NODE_PATH=.swift-cache/qa/node_modules node tests/community-db.cjs`，依赖安装命令为 `npm install --prefix .swift-cache/qa --ignore-scripts --no-audit --no-fund @electric-sql/pglite`。
+- 真机验收时从记录中拍照并标记咖啡店，确认日记保留原照片。检查地图选点和附近地点跳转。走一段含暂停、折返的路线，核对公开预览未连起断点。用另一账号打开已公开的路线并开始记录，检查参考线和新轨迹能同时显示。参考线不提供逐向导航。

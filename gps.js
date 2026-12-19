@@ -279,7 +279,7 @@ function draftKey() { return 'draft-' + walkOwner(); }
 
 function gpsSnapshot() {
   return {
-    pauseFormat:1, id: draftKey(), owner: GPS.owner, draft: true, checkpoint: Date.now(), nativeRunning: !GPS.paused, elapsed: gpsElapsedMs(),
+    guide:GPS.guide, pauseFormat:1, id: draftKey(), owner: GPS.owner, draft: true, checkpoint: Date.now(), nativeRunning: !GPS.paused, elapsed: gpsElapsedMs(),
     route_id: GPS.routeId, started_at: new Date(GPS.startedAt).toISOString(),
     distance_m: GPS.distanceM, points: GPS.points, photos: GPS.photos.slice(), photoPoints: GPS.photoPoints.slice(),
     note: GPS.title, mood: state.mood,

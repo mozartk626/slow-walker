@@ -123,7 +123,7 @@ window.walkMap = (() => {
     box = pane;
     height = h;
     count = GPS.points.length;
-    plugin.show({english:english(),height:h,points:payload(GPS.points,trackAnalysis(GPS.points))}).catch(hide);
+    plugin.show({english:english(),height:h,guide:(GPS.guide||[]).map(p=>[p.lat,p.lng]),points:payload(GPS.points,trackAnalysis(GPS.points))}).catch(hide);
   }
   new MutationObserver(update).observe(document.querySelector('#sheet'),{childList:true});
   window.addEventListener('resize',update);

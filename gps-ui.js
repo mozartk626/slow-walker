@@ -251,7 +251,7 @@ function restoreWalk() {
   $('[data-gps-minimize]').focus({preventScroll:true});
 }
 
-async function openGpsRecord(routeId = null) {
+async function openGpsRecord(routeId = null, guide = []) {
   if (GPS.active && minimizedWalk) return restoreWalk();
   if (GPS.active || GPS.starting) return;
   GPS.starting = true;
@@ -268,6 +268,7 @@ async function openGpsRecord(routeId = null) {
   }
   gmap = null; gmapPath = null; gmapDot = null; gmapMarks = [];
   if (draft) routeId = draft.route_id;
+  GPS.guide=draft?draft.guide||[]:guide;
   // 不登录也能记 —— 轨迹先存在本机，登录后可以同步到云端。
   const sheet = $('#sheet');
   sheet.innerHTML = `
@@ -295,13 +296,15 @@ async function openGpsRecord(routeId = null) {
         </div>
       </div>
       ${paceLegend()}
+      <button class="link-btn quick-place" data-discover="add">${english()?'Pin without a photo':'不拍照，直接标记'}</button>
       <p class="gps-tip">${window.nativeWalk ? uiText('可锁屏，请勿强制退出。运动权限可选，暂停或结束后停止采集。') : uiText('请保持页面打开，锁屏可能中断定位。照片仅存本机。')}</p>
+      <div data-moment hidden></div>
+      ${GPS.guide.length?`<small>${english()?'Purple · shared section, not turn-by-turn directions':'紫色为公开路段，沿途请自行判断'}</small>`:''}
       <div class="gps-actions">
         <button class="gps-btn-photo" data-gps-photo aria-label="${uiText('拍一张')}">
           ${icon('paw')}
           <span id="photo-label">${uiText('拍一张')}</span>
         </button>
-        <button class="gps-btn-photo" data-discover="add">${english()?'+ Pin':'＋ 标记'}</button>
         <button class="gps-btn-photo" data-pause>${uiText('暂停')}</button>
         <button class="gps-btn-stop" data-gps-stop>${uiText('结束')}</button>
       </div>
@@ -402,6 +405,7 @@ async function gpsSetupMap() {
     styles: gpsMapStyle()
   });
 
+  if(GPS.guide?.length)new google.maps.Polyline({map:gmap,path:GPS.guide,strokeColor:'#8662ad',strokeWeight:6,strokeOpacity:.7});
   gmapPath = {lines:[],turns:[]};
 
   gmapDot = new google.maps.Marker({
@@ -482,7 +486,8 @@ function gpsDrawCanvas() {
     return;
   }
 
-  const lats = pts.map(p => p.lat), lngs = pts.map(p => p.lng);
+  const boundsPoints=pts.concat(GPS.guide||[]);
+  const lats = boundsPoints.map(p => p.lat), lngs = boundsPoints.map(p => p.lng);
   const minLat = Math.min(...lats), maxLat = Math.max(...lats);
   const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
   const pad = 28;
@@ -499,6 +504,10 @@ function gpsDrawCanvas() {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   const analysis = trackAnalysis(pts);
+  if(GPS.guide?.length){
+    ctx.strokeStyle='#8662ad';ctx.beginPath();
+    GPS.guide.forEach((p,i)=>i?ctx.lineTo(px(p),py(p)):ctx.moveTo(px(p),py(p)));ctx.stroke();
+  }
   if (window.nativeWalk) return paintPace(ctx,pts,analysis,pts.length-1,i=>[px(pts[i]),py(pts[i])]);
   for (const run of analysis.runs) {
     ctx.strokeStyle = WALK_BANDS[run.band].color;
@@ -626,6 +635,19 @@ async function gpsCapturePhoto(file,anchor=null) {
     if (!blob || !GPS.active || GPS.startedAt !== session) return;
     GPS.photoPoints[GPS.photos.length] = anchor;
     GPS.photos.push(blob);
+    const moment=$('[data-moment]');
+    if(moment){
+      moment.hidden=false;
+      moment.innerHTML=`<small>${english()?'In diary':'已加入日记'}</small>
+        <button data-make="spot">${english()?'Spot':'好去处'}</button>
+        <button data-make="cafe">${english()?'Café':'咖啡店'}</button>
+        <button aria-label="${uiText('关闭')}" data-skip>×</button>`;
+      moment.querySelectorAll('[data-make]').forEach(b=>b.onclick=()=>{
+        moment.hidden=true;
+        Discover.editor({kind:b.dataset.make,photo:blob,point:GPS.points[anchor]});
+      });
+      moment.querySelector('[data-skip]').onclick=()=>moment.hidden=true;
+    }
     await saveDraft();
     gpsOnUpdate();
   } catch { alert(uiText('照片保存失败，请重试。')); }
@@ -659,7 +681,7 @@ async function gpsConfirmStop() {
     ${hadPoints ? `<p class="gps-summary">${Math.round(GPS.distanceM)} ${uiText('米')} · ${gpsElapsedText()}</p>
       <textarea id="gps-title" class="note-input" maxlength="280" placeholder="${uiText('写一句散步日记（选填）')}">${escapeHTML(GPS.title || '')}</textarea>`
       : english()?'<p>Wait for GPS or exit this walk.</p>':'<p>可以等定位成功，或退出这次记录。</p>'}
-    ${hadPoints ? autoSyncControl(true) : ''}
+    ${hadPoints ? `<small>${GPS.photos.length} ${english()?'photos':'张照片'} · ${autoSyncEnabled()?(english()?'Private sync on':'私人同步已开启'):(english()?'On this device':'仅存本机')}</small>` : ''}
     <div class="gps-confirm-actions">
       <button class="btn ghost" data-gps-cancel>${uiText('返回')}</button>
       <button class="btn primary" data-gps-done>${hadPoints ? uiText('结束并保存') : uiText('退出记录')}</button>
@@ -686,9 +708,7 @@ async function gpsConfirmStop() {
     if ($('[data-gps-photo]').disabled) { alert(uiText('正在处理照片，请稍等。')); return; }
     $$('button', overlay).forEach(b => b.disabled = true);
     try {
-      const auto = $('[data-auto-tracks]',overlay);
       if (GPS.owner !== walkOwner()) throw new Error('账号已切换，请回到原账号保存。');
-      if (auto && !setAutoSync(auto.checked)) throw new Error('无法保存同步设置，请检查浏览器存储权限。');
       const rec = await gpsStop($('#gps-title', overlay).value.trim(),autoSyncEnabled());
       gpsStopTimer();
       gmap = null; gmapPath = null; gmapDot = null; gmapMarks = [];
@@ -806,7 +826,8 @@ async function openTrackSummary(res) {
     </div>
 
     <div class="section">
-      ${canSaveRoute ? `<button class="btn ghost full save-route-btn" data-save-route>${icon('route')}${uiText('存成一条路线')}</button>` : ''}
+      <button class="btn primary full" data-close>${uiText('完成')}</button>
+      <details class="walk-options" data-share-menu><summary>${english()?'Share':'分享'}</summary>
       <button class="btn ghost full" data-diary-tip>${english()?'Recommend this walk':'推荐这趟散步'}</button>
       <button class="btn ghost full" data-postcard>${uiText('生成散步卡片')}</button>
       <div class="postcard" hidden>
@@ -814,8 +835,11 @@ async function openTrackSummary(res) {
         <img alt="${uiText('散步卡片预览')}">
         <a class="btn primary full" download="slow-walk.png">${uiText('保存图片')}</a>
       </div>
-      <button class="btn ghost full" data-close>${uiText('完成')}</button>
+      </details>
+      ${canSaveRoute||!isFresh?`<details class="walk-options"><summary>${english()?'More':'更多'}</summary>
+      ${canSaveRoute ? `<button class="btn ghost full save-route-btn" data-save-route>${icon('route')}${uiText('存成一条路线')}</button>` : ''}
       ${!isFresh ? `<button class="btn ghost full" data-del-track style="margin-top:10px;color:var(--danger)">${uiText('删掉这一条')}</button>` : ''}
+      </details>`:''}
     </div>
   </div>`;
 
@@ -842,7 +866,7 @@ async function openTrackSummary(res) {
       pins.push({index,number:n+1,button});
     } else gallery.append(img);
   }
-  $('[data-diary-tip]',sheet).onclick=()=>Discover.editor({kind:'route',rec,route:routeById(rec.route_id)});
+  $('[data-diary-tip]',sheet).onclick=()=>Discover.editor({kind:'route',rec,route:routeById(rec.route_id),track:pts});
   const card = $('[data-postcard]', sheet);
   card.onclick = async () => {
     card.disabled = true;

@@ -5,7 +5,7 @@ process.chdir(path.resolve(__dirname, '..'));
 const out = 'www';
 fs.mkdirSync(out, {recursive:true});
 const sources = ['style.css','language.js','sg-postal.json','art','icons','icon.svg','manifest.webmanifest',
-  'discover.js','nearby.js','account.js','app.js','cloud-config.js','data.js','gps-ui.js','gps.js','journal-ui.js',
+  'community.js','discover.js','nearby.js','account.js','app.js','cloud-config.js','data.js','gps-ui.js','gps.js','journal-ui.js',
   'journal.js','onboarding.js','routes.js','trackstore.js','ios-bridge.js'];
 for (const f of sources) fs.cpSync(f,path.join(out,f),{recursive:true});
 fs.copyFileSync('node_modules/@supabase/supabase-js/dist/umd/supabase.js','www/supabase.js');

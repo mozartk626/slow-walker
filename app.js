@@ -449,6 +449,7 @@ function parkIdeas(parks, today = false) {
   if (!parks.length) return '';
   const card = p => `<div class="park-row">
     <div><b>${escapeHTML(uiText(p.name))}</b><small>${english()?'About':'直线约'} ${p.km.toFixed(1)} km · <a href="${p.url}" target="_blank" rel="noopener">NParks ↗</a></small></div>
+    <button class="park-heart" data-park="${escapeHTML(p.name)}" aria-label="${uiText('收藏')}" aria-pressed="${Community.saved().has('park:'+p.name)}">${Community.saved().has('park:'+p.name)?'♥':'♡'}</button>
     <a class="park-map" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.name + ', Singapore')}" target="_blank" rel="noopener" aria-label="查看 ${escapeHTML(uiText(p.name))} 地图">${uiText('地图 ↗')}</a>
   </div>`;
   const limit = today ? 2 : 3;
@@ -1195,21 +1196,18 @@ function renderExplore() {
   return `
   <div class="walk-intro find-heading"><h1>${english()?'Explore':'探索'}</h1>
     <button data-discover="add">＋ ${english()?'Add a find':'添加发现'}</button></div>
-  <button class="atlas-entry find-entry" data-discover="all">${icon('cup')}${english()?'Cafés, spots & walks':'大家的发现 · 咖啡店与好去处'} <span>›</span></button>
+  <section data-feed></section>
+  <div id="route-browser">
   ${originSwitch()}
   <button class="home-line" data-edit-home><b>${routeOrigin() ? escapeHTML(routeOrigin()===HERE?uiText('当前位置'):originLabel()) : uiText('全岛精选')}</b><span>${uiText(HOME.configured?'修改出发地':'设置出发地')} ›</span></button>
   ${routeOrigin() ? `<div class="range-tabs">${[['local','2 km 内'],['near','2–5 km'],['far','5 km 外'],['all',singapore(routeOrigin())?'全岛':english()?'All':'全部']].map(([key,label]) =>
     `<button data-range="${key}" aria-pressed="${state.range === key}">${uiText(label)}</button>`).join('')}</div>` : ''}
   ${routeOrigin() ? loopPlanner() : ''}
-  <div class="explore-tools">
-    <button data-saved aria-pressed="${state.onlySaved}">${uiText('收藏')} ${state.favorites.size}</button>
-    <button data-map aria-pressed="${state.mapOpen}">${uiText('起点地图')}</button>
-  </div>
   ${HERE.state !== 'ok' && HERE.state !== 'idle' ? `<p class="near-note">${locationStatus()}${english() ? (HOME.configured ? ' · Using home' : ' · Showing all routes') : `，${HOME.configured?'已使用常用出发地':'暂时显示全岛路线'}。`}</p>` : ''}
   ${top ? heroRouteCard(top,pool.length > 1) : ''}
   ${parksFirst ? parkIdeas(parks) : ''}
   ${showPick && routeOrigin() ? `<button class="more-toggle" data-explore>${uiText('还可以去哪里？ →')}</button>` : ''}
-  ${state.mapOpen && results.length ? exploreMap(results) : ''}
+  <details class="route-tools" ${state.mood||state.minutes||state.filters.size||state.filtersOpen?'open':''}><summary>${english()?'Filter walks':'筛选路线'}</summary>
   <div class="moods">
     <h2>${uiText('今天想怎么走？')}</h2>
     <div class="mood-grid">
@@ -1237,12 +1235,12 @@ function renderExplore() {
     </details>
   </div>
 
-  <div class="routes">
+  </details><div class="routes">
     <div class="routes-head"><h3>${rain ? uiText('已确认有盖') : top ? uiText('更多路线') : uiText('可选路线')}</h3><em aria-live="polite">${results.length}${english()?'':' 条'}</em></div>
     ${results.map(r => `<div class="result-wrap">${routeCard(r)}${favoriteButton(r)}</div>`).join('')}
     ${!parksFirst ? parkIdeas(parks) : ''}
     ${!matches.length ? `<div class="empty">${rain ? uiText('目前没有符合条件且已确认有盖的路线，等雨停再出门吧。') : state.onlySaved && !state.favorites.size ? uiText('点路线旁的「收藏」，下次就能在这里找到。') : uiText('没有符合条件的路线。')}<br><button class="pick-next" data-reset>${uiText('查看全部路线')}</button></div>` : ''}
-  </div>`;
+  </div></div>`;
 }
 
 function routeStart(r) { return PLACES[r.waypoints[0]] || r.path?.[0]; }
@@ -1260,33 +1258,6 @@ function projectStops(points, width, height) {
   return points.map((p,i) => [width/2 + (xs[i]-x)*scale, height/2 - (ys[i]-y)*scale]);
 }
 
-function exploreMap(list) {
-  const entries = list.filter(routeStart);
-  if (!entries.length) return '';
-  const points = projectStops(entries.map(routeStart), 320, 228);
-  // Keep the actual start fixed and move only its numbered label.
-  const labels = [];
-  for (const [x,y] of points) {
-    let best = [x,y];
-    for (let j = 0; j < 500; j++) {
-      const radius = Math.sqrt(j) * 7;
-      const ax = x + Math.cos(j * 2.4) * radius;
-      const ay = y + Math.sin(j * 2.4) * radius;
-      if (ax < 15 || ax > 305 || ay < 15 || ay > 213) continue;
-      if (labels.every(([a,b]) => Math.hypot(a-ax,b-ay) >= 30)) { best = [ax,ay]; break; }
-    }
-    labels.push(best);
-  }
-  return `<section class="start-map">
-    <svg viewBox="0 0 320 228" aria-label="${uiText('起点相对位置，北朝上')}">
-      ${points.map(([x,y],i) => `<line x1="${x}" y1="${y}" x2="${labels[i][0]}" y2="${labels[i][1]}" stroke="var(--forest)"/><circle cx="${x}" cy="${y}" r="2" fill="var(--forest)"/>`).join('')}
-      ${labels.map(([x,y],i) => `<g tabindex="0" role="button" aria-label="${escapeHTML(entries[i].title)}" data-route="${entries[i].id}" transform="translate(${x} ${y})"><circle r="12"/><text y="4">${i+1}</text></g>`).join('')}
-    </svg>
-    <p>${uiText('起点示意 · 北朝上 · 点编号查看路线')}</p>
-    <div>${entries.map((r,i) => `<button data-route="${r.id}">${i+1} · ${escapeHTML(r.mine ? r.title : uiText(r.title))}</button>`).join('')}</div>
-  </section>`;
-}
-
 function waypointPreview(r) {
   const points = r.mine ? r.path || [] : r.waypoints.map(k => PLACES[k]).filter(Boolean);
   if (points.length < 2) return '';
@@ -1300,6 +1271,21 @@ function waypointPreview(r) {
     </svg><span>${r.mine ? uiText('已走轨迹') : uiText('途经点示意')}</span></div>`;
 }
 
+function footprintPreview(){
+  const legs=[];
+  for(const row of trackList.slice(0,8)){
+    if(row.points?.length>1)legs.push(...footprintLegs(row.points));
+    if(legs.length>=20)break;
+  }
+  const points=legs.slice(0,20).flat();
+  if(!points.length)return icon('map');
+  const xy=projectStops(points,150,84);
+  let n=0;
+  return `<svg viewBox="0 0 150 84" aria-hidden="true">${legs.slice(0,20).map(leg=>{
+    const line=xy.slice(n,n+leg.length);n+=leg.length;
+    return `<path d="M${line.map(p=>p.join(',')).join('L')}" stroke="currentColor" fill="none" stroke-linecap="round" stroke-width="2.8" opacity=".65"/>`;
+  }).join('')}</svg>`;
+}
 function renderJournal() {
   const empty = !trackList.length && !journal.walks.length;
   return `${GPS.active ? `<section class="first-walk live-walk">
@@ -1311,9 +1297,12 @@ function renderJournal() {
     <p>${uiText('沿途拍张照，回来写一句日记。')}</p>
     <button class="ob-cta" data-start-gps>${uiText('记录第一次散步')}</button>
     </section>` : ''}
-    <button class="atlas-entry" data-discover="mine">${icon('map')}${english()?'My finds':'我的发现'} <span>›</span></button>
-    ${autoSyncControl()}
-    ${trackList.length ? `<div class="memory-tabs"><button data-week>${english()?'Weekly journal':'散步周记'}</button><button data-month>${english()?'Monthly memories':'月度回忆'}</button></div><button class="atlas-entry" data-footprints>${icon('map')} ${english()?'Our footprints':'一起走过的路'} <span>›</span></button>` : ''}
+    <div class="my-sections">
+      <button data-diary-home>${english()?'Diary':'日记'}</button>
+      <button data-discover="mine">${english()?'My finds':'发现'}</button>
+      <button data-discover="saved">${english()?'Saved':'收藏'}</button>
+    </div>
+    ${trackList.length ? `<button class="atlas-entry" data-footprints>${footprintPreview()} ${english()?'Our footprints':'一起走过的路'} <span>›</span></button>` : ''}
     ${trackList.length ? trackListHTML() : ''}
     ${journal.walks.some(w => !w.track_id) ? walkLogHTML() : ''}
     ${state.visited.size ? `<details class="walk-history"><summary>${uiText('走过的路线')} · ${state.visited.size}</summary>
@@ -1363,7 +1352,7 @@ function trackListHTML() {
 
   return `<div class="block">
     ${head}
-    <div class="block-body">${syncBanner}<div class="track-list">${cards}</div></div>
+    <div class="block-body">${syncBanner}<div class="memory-tabs"><button data-week>${english()?'Weekly journal':'散步周记'}</button><button data-month>${english()?'Monthly memories':'月度回忆'}</button></div><div class="track-list">${cards}</div></div>
   </div>`;
 }
 
@@ -1551,9 +1540,9 @@ function openRoute(id, opts = {}) {
   const gpsBtn = $('[data-gps-here]', sheet);
   if (gpsBtn) gpsBtn.onclick = () => openGpsRecord(r.id);
 
-  $('[data-route-tip]',sheet).onclick=()=>Discover.editor({kind:'route',route:r});
+  $('[data-route-tip]',sheet).onclick=()=>Discover.editor({kind:'route',route:r,track:r.mine?r.path:null});
   const spotBtn = $('[data-add-spot]', sheet);
-  if (spotBtn) spotBtn.onclick = () => openAddSpot(r.id);
+  if (spotBtn) spotBtn.onclick = () => Discover.editor({along:r});
 
   bindSpotDeletes();
 }
@@ -1620,6 +1609,11 @@ function render() {
     main.innerHTML = renderProfile();
   } else {
     main.innerHTML = renderExplore();
+    Discover.browse(false,main.querySelector("[data-feed]"));
+    $$('[data-park]',main).forEach(b=>b.onclick=()=>{
+      const saved=Community.toggle('park:'+b.dataset.park);
+      b.setAttribute('aria-pressed',String(saved));b.textContent=saved?'♥':'♡';
+    });
   }
 
   $$('.tab').forEach(t => t.setAttribute('aria-current', t.dataset.tab === state.tab ? 'page' : 'false'));
@@ -1641,10 +1635,6 @@ function render() {
     state.range = b.dataset.range;
     render();
   });
-  const saved = $('[data-saved]');
-  if (saved) saved.onclick = () => { state.onlySaved = !state.onlySaved; render(); };
-  const map = $('[data-map]');
-  if (map) map.onclick = () => { state.mapOpen = !state.mapOpen; render(); };
   const near = $('[data-near]',main);
   if (near) near.onclick = () => {
     Object.assign(state,{homeMode:false,range:state.homeMode ? 'local' : 'all',picked:null});
@@ -1729,6 +1719,8 @@ function render() {
   if (state.tab === 'profile') bindProfile();
 
   // 轨迹卡片：点开回顾地图
+  const diaryHome=main.querySelector('[data-diary-home]');
+  if(diaryHome)diaryHome.onclick=()=>main.querySelector('.memory-tabs,.first-walk,.track-card')?.scrollIntoView({block:'center'});
   const atlasButton = $('[data-footprints]');
   if (atlasButton) {
     atlasButton.onclick=openFootprints;

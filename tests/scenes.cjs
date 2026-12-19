@@ -66,7 +66,7 @@ const fs=require('node:fs');
     });
     const settings=async()=>{
       await page.click('[data-tab=profile]');
-      await page.click('[data-scenes]');
+      await page.click('[data-options]');await page.click('[data-scenes]');
     };
     const save=async()=>{
       await page.click('.scene-panel [value=save]');
@@ -143,7 +143,8 @@ const fs=require('node:fs');
       assert.equal(await page.getAttribute('.walk-launch','data-action'),'start');
     }
     await page.click('[data-tab=explore]');
-    await page.click('[data-map]');
+    await page.click('[data-pins]');
+    await page.waitForSelector('.find-map svg');
     const dragFrom=async(selector,dx,dy)=>{
       const el=page.locator(selector).first();
       await el.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
@@ -153,9 +154,9 @@ const fs=require('node:fs');
         await touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:x+a,y:y+b}]});
       }
     };
-    await dragFrom('.start-map svg',-105,0);
-    assert.equal(await page.isVisible('.start-map'),true);
-    await page.click('[data-map]');
+    await dragFrom('.find-map svg',-105,0);
+    assert.equal(await page.isVisible('.find-map'),true);
+    await page.click('.finds header button');
     await dragFrom('.rcard',-74,-130);
     assert.equal(await page.isVisible('.rcard'),true);
     await page.waitForFunction(()=>{

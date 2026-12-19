@@ -2338,3 +2338,49 @@ body.tab-sliding {overflow-x:clip}
 .gps-actions:has([data-discover]) button {font-size:13px;min-width:0}
 @media(max-width:380px){.gps-actions [data-gps-photo] svg {display:none}}
 .finds .spot-photo img {object-fit:contain}
+
+/* Inline discovery, shared map and diary actions */
+[data-feed] {margin:16px 0;display:grid;gap:12px;min-width:0}
+[data-feed] [hidden],#route-browser[hidden],.finds [hidden] {display:none!important}
+.search-line,.my-sections,[data-moment]:not([hidden]) {display:flex;align-items:center;gap:8px}
+.search-line input[type=search] {flex:1;min-width:0;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:400 16px var(--font);padding:12px 13px;border-radius:15px}
+.search-line button,.my-sections button,[data-moment] button {min-height:42px;border:0;background:var(--mint-paper);color:var(--forest);font:650 14px var(--font);padding:8px 12px;border-radius:12px}
+.search-line svg {width:16px;height:16px;vertical-align:middle;margin-right:5px}
+[data-feed] .find-filters {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+[data-feed] .find-filters button {flex:none;padding:8px 11px}
+[data-feed] p {font-size:13px;margin:0;color:var(--ink-2)}
+[data-feed] p:empty,[data-feed] .find-grid:empty {display:none}
+.find-card span {flex:none}
+.finds input[type=range] {width:100%;height:32px}
+.finds .find-gallery button {flex:none;position:relative;color:var(--forest);font-size:16px}
+.finds .find-gallery img {vertical-align:middle}
+.find-album {display:flex;overflow:auto;scroll-snap-type:x mandatory;gap:8px}
+.find-album img {flex:none;width:100%;height:30svh;border-radius:16px;object-fit:contain;background:var(--mint-paper);scroll-snap-align:start}
+.find-map {height:58svh;width:100%}
+.route-tools,.my-options,.walk-options {border:1px solid var(--line);background:var(--surface);border-radius:16px;margin:12px 0}
+.route-tools>summary,.my-options>summary,.walk-options>summary {padding:15px 18px;cursor:pointer;color:var(--forest);font-weight:650;font-size:15px}
+.my-options,.walk-options {padding:0 12px}
+.my-options {margin:12px 20px}
+.my-options:not([open]) {display:none}
+.my-options>summary {display:none}
+.my-options[open] {padding:1px 10px 14px}
+.my-sections {margin:20px 0 12px}
+.my-sections button {flex:1;white-space:nowrap}
+.my-sections button:first-child {background:var(--forest);color:var(--bg)}
+.walk-options summary {padding-left:4px}
+.walk-options[open] {padding-bottom:12px}
+.quick-place {float:right;margin:0 0 5px 10px;font-size:12px}
+[data-moment]:not([hidden]) {margin-bottom:8px;justify-content:space-between}
+[data-moment] button {font-size:12px;padding:4px 9px}
+[data-moment] small {color:var(--ink-2);font-size:12px}
+[data-feed],.my-sections,#route-browser>.hero-card,#route-browser>.loops,.route-tools {margin-inline:20px}
+#route-browser>.hero-card {margin-block:16px}
+#route-browser>.more-toggle {display:block;margin:14px auto}
+.atlas-entry svg {width:22px;height:22px;flex:none}
+.atlas-entry[data-footprints] {margin:12px 20px;width:calc(100% - 40px);justify-content:flex-start;min-height:72px}
+.atlas-entry[data-footprints] svg[viewBox="0 0 150 84"] {width:36%;height:auto}
+.memory-tabs {margin:0 0 12px}
+.park-heart {border:none;background:none;color:var(--forest);min-height:44px;font-size:21px}
+[data-feed] .find-filters {padding-bottom:2px}
+.finds .find-grid {min-width:0}
+@media(max-width:360px){.my-sections button {padding:6px;font-size:13px}}

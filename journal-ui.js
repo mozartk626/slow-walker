@@ -335,7 +335,7 @@ function renderProfile() {
   return `
   <div class="walk-intro profile-head">
     <h1>${uiText('我的')}</h1>
-    <button data-account>${accountLabel} ›</button>
+    <button data-options>${english()?'Settings':'设置'} ⚙</button>
   </div>
   <div class="section">
     <div class="dog-card">
@@ -355,13 +355,6 @@ function renderProfile() {
     <input type="file" accept="image/*" data-dog-file hidden>
   </div>
 
-  <div class="journal-actions">
-    <button data-preferences>${uiText('散步偏好')}</button>
-    <button data-settings>${uiText('资料与出发地')}</button>
-  </div>
-  <button class="display-settings" data-scenes aria-haspopup="dialog">
-    <img src="${homeScene()[3]}" alt=""><span><strong>${uiText('显示设置')}</strong><small>${uiText(homeScene()[1])} · ${english()?'English':'简体中文'}</small></span> ›
-  </button>
   ${sceneKeepsakes().length ? `<details class="keepsakes">
     <summary>${english()?'Saved scenes':'收藏的风景'} · ${sceneKeepsakes().length}</summary>
     <small>${english()?'On this device':'仅保存在本机'}</small>
@@ -377,6 +370,18 @@ function renderProfile() {
     <span><strong>${st.totalMin}</strong>${uiText('分钟')}</span>
     <span><strong>${st.dayCount}</strong>${uiText('天同行')}</span>
   </div>` : ''}
+  <details class="my-options">
+    <summary>${english()?'Account & preferences':'账号与偏好'}</summary>
+    <button class="atlas-entry" data-account>${accountLabel} ›</button>
+  <div class="journal-actions">
+    <button data-preferences>${uiText('散步偏好')}</button>
+    <button data-settings>${uiText('资料与出发地')}</button>
+  </div>
+  <button class="display-settings" data-scenes aria-haspopup="dialog">
+    <img src="${homeScene()[3]}" alt=""><span><strong>${uiText('显示设置')}</strong><small>${uiText(homeScene()[1])} · ${english()?'English':'简体中文'}</small></span> ›
+  </button>
+    ${autoSyncControl()}
+  </details>
   ${renderJournal()}
   <details class="settings" id="settings">
     <summary>${uiText('资料与出发地')}</summary>
@@ -445,6 +450,8 @@ function renderProfile() {
 }
 
 function bindProfile() {
+  const options=$('.my-options');
+  $('[data-options]').onclick=()=>{options.open=!options.open;if(options.open)options.scrollIntoView({block:'nearest'});};
   document.querySelectorAll('[data-forget-scene]').forEach(button=>button.onclick=()=>{
     const items=sceneKeepsakes();
     items.splice(Number(button.dataset.forgetScene),1);
@@ -569,115 +576,6 @@ function bindProfile() {
 }
 
 /* ---------------- 地点标记 ---------------- */
-function openAddSpot(routeId) {
-  const r = routeById(routeId);
-  if (!r) return;
-  if (!account.user) { openAuth(); return; }
-
-  const sheet = $('#sheet');
-  let kind = 'photo';
-  let file = null;
-
-  sheet.innerHTML = `
-  <div class="sheet-inner">
-    <div class="sheet-head">
-      <button class="back" data-close aria-label="${uiText('返回')}">${icon('back')}</button>
-      <p class="sheet-title">${uiText('标记一个地方')}</p>
-      <span style="width:34px"></span>
-    </div>
-
-    <div class="detail-hero" style="padding-bottom:6px">
-      <h2>${escapeHTML(r.mine?r.title:uiText(r.title))}</h2>
-      <p>${uiText('文字标记默认仅自己可见。添加照片需要主动选择公开。')}</p>
-    </div>
-
-    <div class="section">
-      <div class="spot-photo" data-spot-photo>
-        <div class="photo-empty">${icon('map')}<span>${uiText('点这里拍照或选图')}</span></div>
-      </div>
-      <input type="file" accept="image/*" capture="environment" data-spot-file hidden>
-    </div>
-
-    <div class="section">
-      <h3>${uiText('这是什么')}</h3>
-      <div class="chip-row" data-kind-row>
-        ${SPOT_KINDS.map(k =>
-          `<button class="chip ${k.id === 'photo' ? 'on' : ''}" data-kind="${k.id}">${uiText(k.label)}</button>`
-        ).join('')}
-      </div>
-    </div>
-
-    <div class="section">
-      <label class="field">
-        <span>${uiText('名字（可不填）')}</span>
-        <input id="spot-name" type="text" placeholder="${uiText('例如 拐角那棵雨树')}">
-      </label>
-      <label class="field">
-        <span>${uiText('说明')}</span>
-        <textarea id="spot-note" class="note-input" rows="2"
-          placeholder="${uiText('几点有阴凉？水碗在哪一侧？')}"></textarea>
-      </label>
-    </div>
-
-    <div class="section">
-      <label class="switch-row">
-        <input type="checkbox" data-shared>
-        <span>${uiText('公开此标记和照片，其他人可查看')}</span>
-      </label>
-    </div>
-
-    <p class="auth-err" id="spot-err" role="alert"></p>
-
-    <div class="actions" style="padding-bottom:8px">
-      <button class="btn primary full" data-save-spot>${uiText('保存标记')}</button>
-    </div>
-  </div>`;
-
-  sheet.classList.add('open');
-  document.body.style.overflow = 'hidden';
-
-  $$('[data-close]', sheet).forEach(b => b.onclick = closeSheet);
-
-  const photoBox = $('[data-spot-photo]', sheet);
-  const fileInput = $('[data-spot-file]', sheet);
-  photoBox.onclick = () => fileInput.click();
-  fileInput.onchange = () => {
-    const f = fileInput.files && fileInput.files[0];
-    if (!f) return;
-    file = f;
-    const url = URL.createObjectURL(f);
-    photoBox.innerHTML = `<img src="${url}" alt="${uiText('预览')}">`;
-  };
-
-  $$('[data-kind]', sheet).forEach(b => b.onclick = () => {
-    kind = b.dataset.kind;
-    $$('[data-kind]', sheet).forEach(x => x.classList.toggle('on', x === b));
-  });
-
-  const save = $('[data-save-spot]', sheet);
-  save.onclick = async () => {
-    const err = $('#spot-err', sheet);
-    err.textContent = '';
-    save.disabled = true;
-    save.textContent = uiText('保存中…');
-    try {
-      await addSpot({
-        routeId: r.id,
-        name: $('#spot-name', sheet).value.trim(),
-        kind,
-        note: $('#spot-note', sheet).value.trim(),
-        file,
-        shared: $('[data-shared]', sheet).checked
-      });
-      openRoute(r.id);
-    } catch (e) {
-      err.textContent = uiText(String((e && e.message) || e));
-      save.disabled = false;
-      save.textContent = uiText('保存标记');
-    }
-  };
-}
-
 function spotCardHTML(s) {
   const k = s.kind==="route"?{label:english()?"Route":"路线"}:spotKind(s.kind);
   const img = s.photo_path?.startsWith(s.user_id+'/') && /^[a-zA-Z0-9-]+\/[\w-]+\.jpg$/.test(s.photo_path) ? photoURL(s.photo_path) : '';

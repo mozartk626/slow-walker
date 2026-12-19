@@ -61,7 +61,7 @@ const TrackStore = (() => {
     const id = rec.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const row = {
       pauseFormat:rec.pauseFormat, checkpoint: rec.checkpoint, nativeRunning: !!rec.nativeRunning,
-      draft: !!rec.draft, elapsed: rec.elapsed || 0,
+      guide:rec.draft?rec.guide:undefined, draft: !!rec.draft, elapsed: rec.elapsed || 0,
       id, owner: rec.owner || walkOwner(),
       photos: rec.photos || [], photoPoints: rec.photoPoints || [],
       route_id: rec.route_id || null,

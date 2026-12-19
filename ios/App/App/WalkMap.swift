@@ -7,9 +7,32 @@ import Capacitor
 final class WalkMap: CAPPlugin, CAPBridgedPlugin {
     let identifier = "WalkMap"
     let jsName = "WalkMap"
-    let pluginMethods: [CAPPluginMethod] = ["show", "hide"].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
+    let pluginMethods: [CAPPluginMethod] = ["show", "hide", "places"].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
     private var live: RouteView?
     private weak var review: UIViewController?
+
+    private var placesScreen: PlacePicker?
+    @objc func places(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let host = self.bridge?.viewController, host.presentedViewController == nil else {
+                call.reject("Map unavailable")
+                return
+            }
+            let vc = PlacePicker()
+            vc.english = call.getBool("english") == true
+            vc.pins = call.getArray("pins", JSObject.self) ?? []
+            vc.center = call.getArray("center", Double.self) ?? []
+            vc.done = { [weak self] result in
+                self?.placesScreen = nil
+                call.resolve(result)
+            }
+            let nav = UINavigationController(rootViewController: vc)
+            nav.modalPresentationStyle = .fullScreen
+            self.placesScreen = vc
+            host.present(nav, animated: true)
+        }
+    }
+
 
     @objc func hide(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
@@ -51,6 +74,18 @@ final class WalkMap: CAPPlugin, CAPBridgedPlugin {
             }
             map.english = english
             map.render(rows)
+            if let guide = call.getArray("guide",[Double].self),guide.count>1 {
+                let coords = guide.compactMap { pair -> CLLocationCoordinate2D? in
+                    guard pair.count == 2 else { return nil }
+                    let point = CLLocationCoordinate2D(latitude:pair[0],longitude:pair[1])
+                    return CLLocationCoordinate2DIsValid(point) ? point : nil
+                }
+                if coords.count>1 {
+                    let line = MKPolyline(coordinates:coords,count:coords.count)
+                    line.title = "guide"
+                    map.addOverlay(line,level:.aboveRoads)
+                }
+            }
             call.resolve()
         }
     }
@@ -147,6 +182,13 @@ private final class RouteView: MKMapView, MKMapViewDelegate {
         } else { fitted = next }
     }
     func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+        if let line = overlay as? MKPolyline, line.title == "guide" {
+            let renderer = MKPolylineRenderer(polyline:line)
+            renderer.strokeColor = UIColor.systemPurple.withAlphaComponent(0.65)
+            renderer.lineWidth = 6
+            renderer.lineDashPattern = [6,5]
+            return renderer
+        }
         guard let line = overlay as? MKPolyline, let (colors, stops) = palette[ObjectIdentifier(line)]
             else { return MKOverlayRenderer(overlay: overlay) }
         let stroke = MKGradientPolylineRenderer(polyline: line)
@@ -169,5 +211,56 @@ private final class RouteView: MKMapView, MKMapViewDelegate {
         pin.displayPriority = .required
         pin.accessibilityLabel = mark.title
         return pin
+    }
+}
+
+private final class PlacePicker: UIViewController, MKMapViewDelegate {
+    var pins: [JSObject] = []
+    var center: [Double] = []
+    var english = false
+    var done: ((JSObject) -> Void)?
+    private let map = MKMapView()
+    private var indices = [ObjectIdentifier:Int]()
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view = map
+        map.delegate = self
+        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target:self, action:#selector(cancel))
+        title = pins.isEmpty ? (english ? "Tap to pin" : "点地图选位置") : (english ? "Nearby" : "附近地图")
+        var rect = MKMapRect.null
+        for (i, pin) in pins.enumerated() {
+            guard let lat = pin["lat"] as? Double, let lng = pin["lng"] as? Double else { continue }
+            let mark = MKPointAnnotation()
+            mark.coordinate = CLLocationCoordinate2D(latitude:lat, longitude:lng)
+            guard CLLocationCoordinate2DIsValid(mark.coordinate) else { continue }
+            mark.title = pin["title"] as? String
+            indices[ObjectIdentifier(mark)] = i
+            map.addAnnotation(mark)
+            rect = rect.union(MKMapRect(origin:MKMapPoint(mark.coordinate),size:MKMapSize(width:1,height:1)))
+        }
+        if !rect.isNull {
+            map.setVisibleMapRect(rect.insetBy(dx:-850,dy:-850),edgePadding:UIEdgeInsets(top:150,left:48,bottom:90,right:48),animated:false)
+        } else {
+            if center.count == 2 {
+                map.setRegion(MKCoordinateRegion(center: CLLocationCoordinate2D(latitude:center[0],longitude:center[1]),latitudinalMeters:1000,longitudinalMeters:1000),animated:false)
+            }
+            map.addGestureRecognizer(UITapGestureRecognizer(target:self, action:#selector(place(_:))))
+        }
+    }
+    @objc private func cancel(){ finish([:]) }
+    @objc private func place(_ tap: UITapGestureRecognizer) {
+        let point = map.convert(tap.location(in:map),toCoordinateFrom:map)
+        finish(["lat":point.latitude,"lng":point.longitude])
+    }
+    func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
+        if let pin = view.annotation as? MKPointAnnotation, let index = indices[ObjectIdentifier(pin)] {
+            finish(["index":index])
+        }
+    }
+    private func finish(_ result: JSObject) {
+        guard let callback = done else { return }
+        done = nil
+        dismiss(animated:true){ callback(result) }
     }
 }

@@ -153,14 +153,18 @@ function localDogPronoun() {
   } catch { return '它'; }
 }
 
+let spotRequest = 0;
 async function loadSpots(routeId) {
+  const request = ++spotRequest, owner = walkOwner();
   if (!account.sb) { journal.spots = []; return; }
   journal.spots = [];
   let q = account.sb.from('spots').select('*');
   if (routeId) q = q.eq('route_id', routeId);
   const { data, error } = await q.order('created_at', { ascending: false }).limit(200);
   if (error) { console.warn('loadSpots', error.message); return; }
-  journal.spots = data || [];
+  if (request !== spotRequest || owner !== walkOwner()) return;
+  const blocked = store.get("blocked", []);
+  journal.spots = (data || []).filter(s => !blocked.includes(s.user_id));
 }
 
 /* ---------------- 写入：打卡 ---------------- */
@@ -227,7 +231,7 @@ async function uploadPhoto(file, name = 'photo') {
   if (!blob) throw new Error('这张图读不出来，换一张试试。');
 
   const ext = 'jpg';
-  const path = `${account.user.id}/${name}-${Date.now()}.${ext}`;
+  const path = `${account.user.id}/${name}-${crypto.randomUUID()}.${ext}`;
 
   const { error } = await account.sb.storage
     .from(PHOTO_BUCKET)
@@ -274,7 +278,7 @@ async function deleteSpot(id, selected) {
   const { error } = await account.sb.from('spots').delete()
     .eq('id', id).eq('user_id', account.user.id);
   if (error) throw error;
-  if (spot && spot.photo_path) await removePhoto(spot.photo_path);
+  if (spot) await Promise.all(Community.paths(spot).map(removePhoto));
   journal.spots = journal.spots.filter(s => s.id !== id);
 }
 
