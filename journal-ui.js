@@ -679,8 +679,8 @@ function openAddSpot(routeId) {
 }
 
 function spotCardHTML(s) {
-  const k = spotKind(s.kind);
-  const img = photoURL(s.photo_path);
+  const k = s.kind==="route"?{label:english()?"Route":"路线"}:spotKind(s.kind);
+  const img = s.photo_path?.startsWith(s.user_id+'/') && /^[a-zA-Z0-9-]+\/[\w-]+\.jpg$/.test(s.photo_path) ? photoURL(s.photo_path) : '';
   const mine = account.user && s.user_id === account.user.id;
   return `
     <article class="spot-card">

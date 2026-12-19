@@ -43,6 +43,13 @@ const path=require('node:path');
     await page.waitForFunction(()=>GPS.points.length===5);
     await page.waitForFunction(()=>window.mapRequest?.points.length===5);
     assert.equal(await page.evaluate(()=>mapRequest.points[1].length),7);
+    await page.click('#gps-full [data-discover=add]');
+    await page.waitForFunction(()=>window.mapRequest===null);
+    assert.equal(await page.isVisible('[data-public]'),false);
+    await page.fill('[data-name]','A shaded bench');
+    await page.click('[data-local]');
+    await page.waitForFunction(()=>window.mapRequest?.points.length===5 && GPS.active && !GPS.paused);
+
     await page.click('[data-gps-minimize]');
     await page.waitForFunction(()=>window.mapRequest===null);
     await page.click('[data-tab=explore]');

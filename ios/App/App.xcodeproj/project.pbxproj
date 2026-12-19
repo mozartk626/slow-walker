@@ -19,8 +19,8 @@
 		BEEF0000000000000000000B = { isa = PBXCopyFilesBuildPhase; name = "Embed App Extensions"; dstPath = ""; dstSubfolderSpec = 13; buildActionMask = 2147483647; files = (BEEF00000000000000000008,); runOnlyForDeploymentPostprocessing = 0; };
 		BEEF0000000000000000000C = { isa = PBXNativeTarget; name = WalkLive; productName = WalkLive; productReference = BEEF00000000000000000009; buildPhases = (BEEF0000000000000000000A,); buildRules = (); dependencies = (); buildConfigurationList = BEEF0000000000000000000D; productType = "com.apple.product-type.app-extension"; };
 		BEEF0000000000000000000D = { isa = XCConfigurationList; buildConfigurations = (BEEF0000000000000000000E, BEEF0000000000000000000F,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		BEEF0000000000000000000E = { isa = XCBuildConfiguration; name = Debug; buildSettings = { "ENABLE_DEBUG_DYLIB[sdk=iphoneos*]" = NO; APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 14; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = WalkLive/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 16.2; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = com.ellencheng.slowwalker.live; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; };
-		BEEF0000000000000000000F = { isa = XCBuildConfiguration; name = Release; buildSettings = { APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 14; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = WalkLive/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 16.2; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = com.ellencheng.slowwalker.live; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; };
+		BEEF0000000000000000000E = { isa = XCBuildConfiguration; name = Debug; buildSettings = { "ENABLE_DEBUG_DYLIB[sdk=iphoneos*]" = NO; APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 15; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = WalkLive/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 16.2; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = com.ellencheng.slowwalker.live; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; };
+		BEEF0000000000000000000F = { isa = XCBuildConfiguration; name = Release; buildSettings = { APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 15; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = WalkLive/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 16.2; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = com.ellencheng.slowwalker.live; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; };
 		BEEF00000000000000000010 = { isa = PBXTargetDependency; target = BEEF0000000000000000000C; targetProxy = BEEF00000000000000000011; };
 		BEEF00000000000000000011 = { isa = PBXContainerItemProxy; containerPortal = 504EC2FC1FED79650016851F; proxyType = 1; remoteGlobalIDString = BEEF0000000000000000000C; remoteInfo = WalkLive; };
 /* Begin PBXBuildFile section */
@@ -353,7 +353,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 14;
+				CURRENT_PROJECT_VERSION = 15;
 				"ENABLE_DEBUG_DYLIB[sdk=iphoneos*]" = NO;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
@@ -376,7 +376,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 14;
+				CURRENT_PROJECT_VERSION = 15;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (

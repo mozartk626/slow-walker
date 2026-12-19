@@ -541,7 +541,7 @@ function setLanguage(code, persist = true) {
   }
   document.querySelector('.tabbar').setAttribute('aria-label',english() ? 'Main navigation' : '主导航');
   document.querySelector('.brand').setAttribute('aria-label','Slow Walk · '+uiText('回到首页'));
-  document.querySelector('[data-tab=explore] .tab-label').textContent = uiText('推荐路线');
+  document.querySelector('[data-tab=explore] .tab-label').textContent = english()?'Explore':'探索';
   document.querySelector('[data-tab=profile] .tab-label').textContent = uiText('我的');
   document.querySelector('.walk-launch').removeAttribute('data-action');
 }

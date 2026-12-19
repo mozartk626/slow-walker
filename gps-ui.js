@@ -301,6 +301,7 @@ async function openGpsRecord(routeId = null) {
           ${icon('paw')}
           <span id="photo-label">${uiText('拍一张')}</span>
         </button>
+        <button class="gps-btn-photo" data-discover="add">${english()?'+ Pin':'＋ 标记'}</button>
         <button class="gps-btn-photo" data-pause>${uiText('暂停')}</button>
         <button class="gps-btn-stop" data-gps-stop>${uiText('结束')}</button>
       </div>
@@ -806,6 +807,7 @@ async function openTrackSummary(res) {
 
     <div class="section">
       ${canSaveRoute ? `<button class="btn ghost full save-route-btn" data-save-route>${icon('route')}${uiText('存成一条路线')}</button>` : ''}
+      <button class="btn ghost full" data-diary-tip>${english()?'Recommend this walk':'推荐这趟散步'}</button>
       <button class="btn ghost full" data-postcard>${uiText('生成散步卡片')}</button>
       <div class="postcard" hidden>
         <p class="gps-tip">${uiText('卡片不含地点、轨迹、私人照片和日记。可长按保存。')}</p>
@@ -840,6 +842,7 @@ async function openTrackSummary(res) {
       pins.push({index,number:n+1,button});
     } else gallery.append(img);
   }
+  $('[data-diary-tip]',sheet).onclick=()=>Discover.editor({kind:'route',rec,route:routeById(rec.route_id)});
   const card = $('[data-postcard]', sheet);
   card.onclick = async () => {
     card.disabled = true;

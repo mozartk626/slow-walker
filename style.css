@@ -2294,3 +2294,47 @@ body.tab-sliding {overflow-x:clip}
 .loops svg {margin-bottom:10px}
 .loops [data-loop-result] {margin:10px 0}
 .loops [hidden] {display:none}
+
+/* Discover · short, one-handed captures during a walk */
+.find-heading {display:flex;align-items:center;justify-content:space-between}
+.find-heading button,.find-filters button,.find-tools button,.finds [data-pin] button {
+  color:var(--forest);border:1px solid var(--line);background:var(--surface);border-radius:24px;
+  padding:9px 13px;font:650 13px var(--font);min-height:40px;cursor:pointer
+}
+.find-heading button {background:var(--forest);color:var(--bg);margin:0;min-height:44px}
+.find-entry {justify-content:flex-start;text-align:left}
+.finds {overscroll-behavior:contain;overflow:auto;max-height:86dvh;width:min(94vw,440px);padding:18px}
+.finds[open] {display:block}
+.finds [hidden] {display:none!important}
+.finds section {display:grid;gap:14px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.finds header {position:sticky;top:-18px;background:var(--bg);padding:10px 0;z-index:2;margin:-10px 0 6px}
+.finds h2 {font-size:21px}
+.finds h3,.finds p {margin:0;overflow-wrap:anywhere}
+.finds [role=status] {font-size:13px;color:var(--warn)}
+.finds [role=status]:empty,.find-tools:has([hidden]:only-child) {display:none}
+.find-filters,.find-tools,.finds [data-pin] {display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.find-filters button {padding:8px 11px}
+.find-filters [aria-pressed=true] {color:var(--bg);background:var(--forest);border-color:var(--forest)}
+.finds .spot-photo {border:1px dashed var(--accent);width:100%;height:142px;background:var(--mint-paper);color:var(--forest);padding:0;font:650 15px var(--font)}
+.finds .field {margin:0}
+.finds input[type=text],.finds input[type=search],.finds textarea {
+  border-radius:14px;padding:12px;border:1px solid var(--line);width:100%;background:var(--surface);
+  color:var(--ink);height:auto;font:400 16px var(--font)
+}
+.finds [data-pin] {font-size:13px}
+.finds .btn {margin:0}
+.find-note {white-space:pre-wrap;line-height:1.6}
+.find-gallery {display:flex;overflow:auto;gap:8px}
+.find-gallery button {border:0;padding:0;background:none}
+.find-gallery img {width:78px;height:78px;border-radius:12px;object-fit:cover}
+.find-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;color:var(--ink-2);font-size:14px}
+.find-card {display:flex;flex-direction:column;gap:6px;text-align:left;padding:10px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);overflow-wrap:anywhere;font:500 14px var(--font)}
+.find-cover {width:100%;max-height:38svh;object-fit:contain;border-radius:12px}
+.find-card .find-cover {aspect-ratio:4/5;object-fit:cover}
+.find-card span {display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;color:var(--ink-2);font-size:12px}
+.find-grid>p {grid-column:1/-1;text-align:center;padding:24px 0}
+.find-toast {position:fixed;bottom:calc(120px + env(safe-area-inset-bottom));z-index:10000;left:50%;transform:translateX(-50%);background:var(--forest);color:var(--bg);padding:12px 18px;border-radius:24px;font:650 14px var(--font);white-space:nowrap;pointer-events:none}
+.gps-actions:has([data-discover]) {gap:6px}
+.gps-actions:has([data-discover]) button {font-size:13px;min-width:0}
+@media(max-width:380px){.gps-actions [data-gps-photo] svg {display:none}}
+.finds .spot-photo img {object-fit:contain}

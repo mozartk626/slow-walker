@@ -242,15 +242,17 @@ async function removePhoto(path) {
 }
 
 /* ---------------- 写入：地点标记 ---------------- */
-async function addSpot({ routeId, name, kind, note, file, shared }) {
+async function addSpot({ routeId, name, kind, note, file, shared, lat=null, lng=null }) {
+  const owner=walkOwner();
   if (!account.sb || !account.user) throw new Error('先登录才能标记。');
   let path = null;
   if (file && !shared) throw new Error('私人照片请在散步时拍摄，保存在本机。');
   if (file) path = await uploadPhoto(file, 'spot');
+  if(owner!==walkOwner()) { if(path)await removePhoto(path);throw Error('Account changed'); }
 
   const row = {
     user_id: account.user.id,
-    route_id: routeId,
+    route_id: routeId, lat, lng,
     name: name || null,
     kind: kind || 'photo',
     note: note || null,
@@ -262,13 +264,13 @@ async function addSpot({ routeId, name, kind, note, file, shared }) {
     if (path) await removePhoto(path);
     throw error;
   }
-  journal.spots.unshift(data);
+  if(owner===walkOwner() && routeId!=='discover-v1' && state.route?.id===routeId)journal.spots.unshift(data);
   return data;
 }
 
-async function deleteSpot(id) {
+async function deleteSpot(id, selected) {
   if (!account.sb || !account.user) throw new Error('未登录。');
-  const spot = journal.spots.find(s => s.id === id);
+  const spot = selected || journal.spots.find(s => s.id === id);
   const { error } = await account.sb.from('spots').delete()
     .eq('id', id).eq('user_id', account.user.id);
   if (error) throw error;

@@ -116,7 +116,7 @@ window.walkMap = (() => {
   }
   function update() {
     const pane = document.querySelector('#gps-map');
-    if (!pane || !GPS.active || document.querySelector('.gps-confirm,.gps-fatal')) { hide(); return; }
+    if (!pane || !GPS.active || document.querySelector('.gps-confirm,.gps-fatal,dialog.finds[open]')) { hide(); return; }
     if (!GPS.points.length || !pane.clientHeight || document.hidden) return;
     const h = (pane.clientHeight-20)/window.innerHeight;
     if (box === pane && count === GPS.points.length && height === h) return;

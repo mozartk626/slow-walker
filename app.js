@@ -1193,7 +1193,9 @@ function renderExplore() {
   const parks = !state.mood && !activeFilters && !state.minutes && !state.onlySaved
     ? parksInRange(state.range) : [];
   return `
-  <div class="walk-intro"><h1>${uiText('推荐路线')}</h1></div>
+  <div class="walk-intro find-heading"><h1>${english()?'Explore':'探索'}</h1>
+    <button data-discover="add">＋ ${english()?'Add a find':'添加发现'}</button></div>
+  <button class="atlas-entry find-entry" data-discover="all">${icon('cup')}${english()?'Cafés, spots & walks':'大家的发现 · 咖啡店与好去处'} <span>›</span></button>
   ${originSwitch()}
   <button class="home-line" data-edit-home><b>${routeOrigin() ? escapeHTML(routeOrigin()===HERE?uiText('当前位置'):originLabel()) : uiText('全岛精选')}</b><span>${uiText(HOME.configured?'修改出发地':'设置出发地')} ›</span></button>
   ${routeOrigin() ? `<div class="range-tabs">${[['local','2 km 内'],['near','2–5 km'],['far','5 km 外'],['all',singapore(routeOrigin())?'全岛':english()?'All':'全部']].map(([key,label]) =>
@@ -1309,6 +1311,7 @@ function renderJournal() {
     <p>${uiText('沿途拍张照，回来写一句日记。')}</p>
     <button class="ob-cta" data-start-gps>${uiText('记录第一次散步')}</button>
     </section>` : ''}
+    <button class="atlas-entry" data-discover="mine">${icon('map')}${english()?'My finds':'我的发现'} <span>›</span></button>
     ${autoSyncControl()}
     ${trackList.length ? `<div class="memory-tabs"><button data-week>${english()?'Weekly journal':'散步周记'}</button><button data-month>${english()?'Monthly memories':'月度回忆'}</button></div><button class="atlas-entry" data-footprints>${icon('map')} ${english()?'Our footprints':'一起走过的路'} <span>›</span></button>` : ''}
     ${trackList.length ? trackListHTML() : ''}
@@ -1497,6 +1500,7 @@ function openRoute(id, opts = {}) {
       </div>
     </div>
 
+    <div class="section"><button class="btn ghost full" data-route-tip>${english()?'Recommend this route':'推荐这条路线'}</button></div>
     ${journal.spots.length ? `
     <div class="section">
       <h3>${uiText('这条路上的标记')} <span class="h-count">${journal.spots.length}</span></h3>
@@ -1547,6 +1551,7 @@ function openRoute(id, opts = {}) {
   const gpsBtn = $('[data-gps-here]', sheet);
   if (gpsBtn) gpsBtn.onclick = () => openGpsRecord(r.id);
 
+  $('[data-route-tip]',sheet).onclick=()=>Discover.editor({kind:'route',route:r});
   const spotBtn = $('[data-add-spot]', sheet);
   if (spotBtn) spotBtn.onclick = () => openAddSpot(r.id);
 

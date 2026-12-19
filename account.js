@@ -38,6 +38,7 @@ async function switchWalkOwner() {
   const owner = walkOwner();
   document.querySelector('#onboarding')?.remove();
   document.querySelector('#home-picker')?.remove();
+  document.querySelectorAll('dialog.finds[open]').forEach(d=>d.close());
   Object.assign(journal, { profile: null, walks: [], spots: [], loaded: false });
   setHere({state:'idle'});
   ROUTES.splice(0, ROUTES.length, ...ROUTES_SEED);
