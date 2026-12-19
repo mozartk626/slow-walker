@@ -2384,3 +2384,26 @@ body.tab-sliding {overflow-x:clip}
 [data-feed] .find-filters {padding-bottom:2px}
 .finds .find-grid {min-width:0}
 @media(max-width:360px){.my-sections button {padding:6px;font-size:13px}}
+
+/* Observed rain, in the weather sheet only */
+.bay .weather-line {flex-wrap:wrap;row-gap:1px;max-width:100%}
+.rain {margin:14px 0 8px;padding-bottom:14px;border-bottom:1px solid #8a918f42}
+.rain-head,.rain-bar,.rain-route:not([hidden]) {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.rain-head {margin-bottom:8px;font-size:15px}
+.rain-head span,.rain-note,.rain-route small {font-size:12px;font-variant-numeric:tabular-nums}
+.rain-view {position:relative;border-radius:18px;overflow:hidden;background:#c9e3e6;color:#173f42}
+.rain canvas {display:block;width:100%;height:auto;touch-action:none}
+.rain-zoom {position:absolute;right:9px;top:9px;border-radius:14px;background:#fffffff2;box-shadow:0 2px 7px #18424120}
+.forecast-panel .rain-zoom button,.forecast-panel .rain-bar button {min-width:42px;text-align:center;padding:0;font-weight:700}
+.forecast-panel .rain-zoom button {font-size:20px;min-height:41px}
+.forecast-panel .rain-zoom button+button {border-top:1px solid #173f4226}
+.forecast-panel button.rain-center,.rain-key {position:absolute;bottom:9px;left:9px;background:#fffffff2;border-radius:18px;padding:7px 10px;font-size:11px;min-height:30px}
+.rain-center::before {content:'●';color:#116cf4;margin-right:5px}
+.rain-key {left:auto;right:9px;display:flex;align-items:center;gap:5px}
+.rain-key i {width:54px;height:6px;border-radius:6px;background:linear-gradient(90deg,#00ced0,#009579,#00ce18,#ff0,#ff8200,#d30a00)}
+.rain-bar input {flex:1;width:0;min-width:0;height:39px;accent-color:var(--teal,#267e70)}
+.rain-bar button:disabled {opacity:.4}
+.rain-route select {flex:1;min-width:0;background:var(--bg);color:inherit;font:inherit;font-size:14px;padding:9px;border-radius:12px;border:1px solid #8a918f55;text-overflow:ellipsis}
+.rain-note {margin:10px 0 3px;font-weight:600}
+.rain-credit {font-size:10px;color:var(--ink-2)}
+.rain-head span {text-align:right}

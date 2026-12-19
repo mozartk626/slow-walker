@@ -313,6 +313,10 @@ function renderWeather(el = $('#wx'), detail = false) {
   }
   if (state.wxState === 'error' || !w) {
     el.innerHTML = `<span class="wx-dot warn"></span><span class="wx-body"><span class="wx-line">${uiText('天气暂时不可用，出发前留意路况')}</span></span>`;
+    if(singapore(weatherOrigin())&&!detail){
+      const button=document.createElement('button');button.className='weather-line';button.textContent=english()?'Rain radar ›':'降雨雷达 ›';
+      button.onclick=showWeatherDetails;el.append(button);
+    }
     refreshControl(uiText('重新获取'));
     return;
   }
@@ -323,7 +327,7 @@ function renderWeather(el = $('#wx'), detail = false) {
   const hotNote = heat === 2 ? uiText(' · 可能烫脚，建议晚点走') : heat ? uiText(' · 当心烫脚') : '';
 
   const global=w.source==='Open-Meteo';
-  const rainLabel = global ? (english()?'Model forecast':'模型预报') : w.rainMm == null ? uiText('暂无雨量数据') : w.rainMm > 0 ? uiText('附近测到雨') : uiText('附近未测到雨');
+  const rainLabel = global ? (english()?'Model forecast':'模型预报') : w.rainMm == null ? uiText('暂无雨量数据') : w.rainMm > 0 ? uiText('附近测到雨') : (english()?'No rain at nearby gauge':'附近雨量站未测到雨');
   const outlook = w.forecast ? `${w.forecastEnd ? english() ? 'Until '+sgTime(w.forecastEnd) : sgTime(w.forecastEnd)+' 前' : ''}${w.forecastEnd?' · ':''}${forecastText(w.forecast)}` : uiText('预报暂缺');
   const wet = w.rainMm>0 || w.rainRisk>.5;
   if (!detail) {
@@ -331,9 +335,11 @@ function renderWeather(el = $('#wx'), detail = false) {
     el.innerHTML = `<button class="weather-line" aria-haspopup="dialog" data-weather>
       <strong>${w.airC==null?'':Math.round(w.airC)+'°'}</strong>
       <span>${summary}</span><small>${escapeHTML(w.area || '')}</small>
+      ${!global&&singapore(weatherOrigin())?'<small data-rain-link>'+(english()?'Radar ›':'雨图 ›')+'</small>':''}
       </button>
       ${heat ? `<div class="bay-ground"><i class="wx-dot ${dot}"></i>${pawTxt}${hotNote}</div>` : ''}`;
     el.querySelector('button').onclick = showWeatherDetails;
+    Radar.home(el.querySelector('[data-rain-link]'),weatherOrigin());
     return;
   }
   const advice = heat ? (english()?'Wait for the pavement to cool.':'等路面凉下来再出发。') :
@@ -344,8 +350,9 @@ function renderWeather(el = $('#wx'), detail = false) {
       <div>${escapeHTML(w.area || uiText('附近'))}<small>${rainLabel}${w.uv == null ? '' : ' · UV '+w.uv}</small></div>
     </div>
     <div class="wx-outlook">${uiText('两小时预报')} · ${outlook}</div>
-    <p>${advice}</p>
+    <p data-walk-advice>${advice}</p>
     <span class="bay-ground"><i class="wx-dot ${dot}"></i>${pawTxt}${hotNote}</span>`;
+  el.closest(".forecast-panel")?.refreshAdvice?.();
   addHourlyForecast(el,weatherOrigin(),w);
   if (global) return refreshControl('Open-Meteo · '+forecastClock(w,w.airAt));
   refreshControl(['NEA', w.airAt && uiText('气温 ')+sgTime(w.airAt), w.rainAt && uiText('雨量 ')+sgTime(w.rainAt)].filter(Boolean).join(' · '));
@@ -907,19 +914,20 @@ function showWeatherDetails() {
   panel.className = 'scene-panel forecast-panel';
   panel.setAttribute('aria-labelledby','weather-heading');
   panel.innerHTML = `<header><h2 id="weather-heading">${english()?'Walking weather':'散步天气'}</h2>
-    <button aria-label="${english()?'Close':'关闭'}">×</button></header><div data-forecast></div>`;
+    <button aria-label="${english()?'Close':'关闭'}">×</button></header><section class="rain" hidden></section><div data-forecast></div>`;
   document.body.append(panel);
   panel.querySelector('button').onclick = () => panel.close();
   panel.onclick = e => { if (e.target===panel && e.clientY<panel.getBoundingClientRect().top) panel.close(); };
   let down;
   panel.addEventListener('touchstart',e=>{
-    down = panel.scrollTop===0 && e.touches.length===1 ? e.touches[0].clientY : null;
+    down = !e.target.closest(".rain") && panel.scrollTop===0 && e.touches.length===1 ? e.touches[0].clientY : null;
   },{passive:true});
   panel.addEventListener('touchend',e=>{
     if (down!=null && e.changedTouches[0].clientY-down>70) panel.close();
     down=null;
   },{passive:true});
-  panel.onclose = () => panel.remove();
+  panel.onclose = () => {panel.stopRadar?.();panel.remove();};
+  Radar.sync(panel);
   renderWeather(panel.querySelector('[data-forecast]'),true);
   panel.showModal();
 }
@@ -1792,7 +1800,7 @@ function render() {
   renderWeather();
   const forecastPanel = document.querySelector('.forecast-panel[open]');
   if (forecastPanel) {
-    if (state.tab==='today') renderWeather(forecastPanel.querySelector('[data-forecast]'),true);
+    if (state.tab==='today') { Radar.sync(forecastPanel); renderWeather(forecastPanel.querySelector('[data-forecast]'),true); }
     else forecastPanel.close();
   }
   if (document.body.classList.contains('scenery-only')) {
