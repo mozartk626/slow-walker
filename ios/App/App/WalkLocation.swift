@@ -92,12 +92,14 @@ struct WalkMotion {
 #if os(iOS)
 import CoreMotion
 import UIKit
+import WebKit
 import CoreLocation
 import Capacitor
 import CryptoKit
 
 final class WalkViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
+        webView?.scrollView.showsVerticalScrollIndicator = false
         bridge?.registerPluginInstance(WalkLocation())
         bridge?.registerPluginInstance(WalkMap())
         bridge?.registerPluginInstance(WalkAuth())

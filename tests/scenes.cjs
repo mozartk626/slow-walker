@@ -115,6 +115,7 @@ const fs=require('node:fs');
       await send('touchEnd');
       await page.waitForSelector('[data-tab='+tab+'][aria-current=page]');
       await settled();
+      assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).scrollbarWidth),'none');
       if(tab==='profile'){
         await page.click('.keepsakes summary');
         await capture('favorites');
